@@ -216,7 +216,17 @@ request ran at, after any change the mod made (so `medium` after a raise, and
 and a request with no named level, such as a numeric budget, leaves it out, or removes the level an earlier turn recorded.
 When at least one entry has both an `effort` and a `cost`, `/triage-stats` adds
 a table of rating, effort, sessions and average cost, which is how to see what
-each effort level cost. Neither the log nor the command makes a model request.
+each effort level cost. That table also gives the average `tokens` of its sessions
+and how many had a reading.
+
+The update also sets `tokens`, the tokens in the context window at the end of the latest
+turn. Like `ctx`, it measures how full the context is rather than a running total, and it can fall
+after a compaction. `/triage-stats` adds a table for each rating and choice: the sessions
+with a reading, their average tokens in compact form (`45K`), and the average tokens per prompt
+over the sessions that also sent at least one prompt. Notes under the table count sessions
+with no reading and sessions whose stored reading is not a count of zero or more, and both
+are left out of the averages. When no session has a reading, as with a log from before this
+field, one line replaces the table. Neither the log nor the command makes a model request.
 
 The log has no version, but every entry has a date, so a change's effect on cost
 can be split from the sessions before it:
@@ -467,9 +477,9 @@ scores were measured through the Anthropic API and are not a measure of Haiku 4.
   logged, including subagents and any other mod's model calls, until the
   session ends or `/clear`, `/resume` or `/branch` runs. An entry already pushed
   out by the 200-entry cap is not updated or added back.
-- `prompts` and `ctx` are recorded only for a session that also has a cost
-  baseline, which every session in the CLI has. `ctx` is the latest reading,
-  not a peak, so a compaction late in a session lowers it.
+- `prompts`, `ctx` and `tokens` are recorded only for a session that also has a cost
+  baseline, which every session in the CLI has. `ctx` and `tokens` are the latest
+  readings, not peaks, so a compaction late in a session lowers them.
 - The prompt count is read from the conversation once, at session start, after
   `/resume` or `/branch`, and when the mod is reloaded mid-conversation, then
   kept by counting sends. A read taken mid-conversation includes the slash
@@ -478,7 +488,7 @@ scores were measured through the Anthropic API and are not a measure of Haiku 4.
   the next draw or prompt, and a prompt sent while the count is unread is not
   rated as a first prompt. A read still running when the conversation ends is
   dropped.
-- Sessions differ in task, so the cost table and the prompts and context table
+- Sessions differ in task, so the cost, token, and prompts and context tables
   show which choices went with cheaper, shorter or fuller sessions, not that a
   choice made them so. `/triage-stats` says so under the tables.
 - Whether a request takes effort is read from the session's model. If you
