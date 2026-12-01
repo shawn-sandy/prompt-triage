@@ -62,11 +62,13 @@ export type Decision = {
   /** Transcript turns since the decision, slash commands' records included, as entries logged before `prompts` hold. Not tallied. */
   turns?: number
   ctx?: number
+  /** Context tokens at the latest turn's end: a fill level, not a running total. */
+  tokens?: number
   effort?: ModelEffort
   at?: string
 }
 /** The figures a turn records on a decision's entry. */
-export type Spend = Pick<Decision, 'cost' | 'prompts' | 'ctx' | 'effort'>
+export type Spend = Pick<Decision, 'cost' | 'prompts' | 'ctx' | 'tokens' | 'effort'>
 /**
  * The entry this session last logged, with the session's cost and turn count when it did, so a turn can record what followed.
  * `sent` holds what was last written to the entry; `turns0` is the session's prompt count when it was logged, absent when it could not be read.

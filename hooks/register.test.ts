@@ -3079,3 +3079,125 @@ test('register.ts keeps exporting what the eval scripts and tests import', () =>
   for (const name of ['RATER', 'REVIEWER'] as const) expect(typeof mod[name]).toBe('string')
   for (const name of ['decide', 'dropModel', 'endOverride', 'parseRating', 'register', 'retarget'] as const) expect(typeof mod[name]).toBe('function')
 })
+
+// --- Context tokens at the end of a session's latest turn (SPEC.md) ---
+
+test('a main-loop turn records the context tokens on the decision entry', async ($, on) => {
+  const s: Setup = { answer: 'Switch to opus (medium effort or higher)', usd: [0, 1], pct: [3, 42], tokens: 84_000 }
+  const seen = engine(on, s)
+
+  await submit($, 'Redesign the auth layer across three services')
+  await complete($)
+  const [entry] = seen.store.decisions as Decision[]
+  expect(entry?.tokens).toBe(84_000)
+})
+
+const UP = { from: 'claude-sonnet-5-5', to: 'opus', chose: 'Switch to opus' } as const
+const KEEP = { from: 'claude-haiku-5-5', to: 'claude-haiku-5-5', chose: 'Keep claude-haiku-5-5' } as const
+const COUNTS_HEAD = '| Rating | Rated | Switched model | Up (pricier) | Down (cheaper) |\n| --- | --- | --- | --- | --- |'
+
+test('/triage-stats snapshot: token table, per-prompt column, effort tokens, and missing and unreadable notes', async ($, on) => {
+  const decisions = [
+    { rating: 'complex', ...UP, id: 'a', cost: 1, prompts: 2, tokens: 30_000, effort: 'medium' },
+    { rating: 'complex', ...UP, id: 'b', cost: 3, prompts: 4, tokens: 60_000, effort: 'medium' },
+    // Zero prompts: in the token average, out of the per-prompt one.
+    { rating: 'complex', ...UP, id: 'c', cost: 2, prompts: 0, tokens: 1_000 },
+    { rating: 'simple', ...KEEP, id: 'd', cost: 0.5 },
+    { rating: 'simple', ...KEEP, id: 'e', cost: 0.5, tokens: 'lots' },
+    { rating: 'simple', ...KEEP, id: 'f', cost: 0.5, tokens: -5 },
+  ] as unknown as Decision[]
+  engine(on, { turns: 3, store: { decisions } })
+
+  const { text } = await command($, 'triage-stats')
+  expect(text).toBe(`6 decisions logged (the newest 200 are kept).
+
+${COUNTS_HEAD}
+| simple | 3 | 0 | 0 | 0 |
+| moderate | 0 | 0 | 0 | 0 |
+| complex | 3 | 3 | 3 | 0 |
+| long-running | 0 | 0 | 0 | 0 |
+
+Average cost of a session after its decision, in US dollars:
+
+| Rating | Choice | Sessions | Average cost |
+| --- | --- | --- | --- |
+| simple | kept | 3 | $0.50 |
+| complex | switched | 3 | $2.00 |
+
+Average cost of a session by the effort its latest request ran at, in US dollars:
+
+| Rating | Effort | Sessions | Average cost | Average tokens | Sessions |
+| --- | --- | --- | --- | --- | --- |
+| complex | medium | 2 | $2.00 | 45K | 2 |
+
+Average context tokens at the end of a session's latest turn:
+
+| Rating | Choice | Sessions | Average tokens | Average tokens per prompt | Sessions |
+| --- | --- | --- | --- | --- | --- |
+| complex | switched | 3 | 30.3K | 15K | 2 |
+
+1 session had no token reading and is left out.
+
+2 sessions had an unreadable token reading and are left out.
+
+Average prompts sent, and average share of the context window used, at the end of a session's latest turn:
+
+| Rating | Average prompts | Sessions | Average context used | Sessions |
+| --- | --- | --- | --- | --- |
+| complex | 2.0 | 3 | - | 0 |
+
+Sessions differ in task, so this shows association, not cause.`)
+})
+
+test('/triage-stats snapshot: no valid token reading shows the empty line and the unreadable note', async ($, on) => {
+  const decisions = [
+    { rating: 'complex', ...UP, id: 'a', cost: 1, tokens: null },
+    { rating: 'complex', ...UP, id: 'b', cost: 1 },
+  ] as unknown as Decision[]
+  engine(on, { turns: 3, store: { decisions } })
+
+  const { text } = await command($, 'triage-stats')
+  expect(text).toBe(`2 decisions logged (the newest 200 are kept).
+
+${COUNTS_HEAD}
+| simple | 0 | 0 | 0 | 0 |
+| moderate | 0 | 0 | 0 | 0 |
+| complex | 2 | 2 | 2 | 0 |
+| long-running | 0 | 0 | 0 | 0 |
+
+Average cost of a session after its decision, in US dollars:
+
+| Rating | Choice | Sessions | Average cost |
+| --- | --- | --- | --- |
+| complex | switched | 2 | $1.00 |
+
+No session has a token reading yet. Sessions rated from this version on record their tokens at the end of each turn.
+
+1 session had an unreadable token reading and is left out.
+
+Sessions differ in task, so this shows association, not cause.`)
+})
+
+test('/triage-stats snapshot: a log from before tokens shows only the empty line for them', async ($, on) => {
+  const decisions: Decision[] = [{ rating: 'complex', ...UP, id: 'a', cost: 1 }]
+  engine(on, { turns: 3, store: { decisions } })
+
+  const { text } = await command($, 'triage-stats')
+  expect(text).toBe(`1 decision logged (the newest 200 are kept).
+
+${COUNTS_HEAD}
+| simple | 0 | 0 | 0 | 0 |
+| moderate | 0 | 0 | 0 | 0 |
+| complex | 1 | 1 | 1 | 0 |
+| long-running | 0 | 0 | 0 | 0 |
+
+Average cost of a session after its decision, in US dollars:
+
+| Rating | Choice | Sessions | Average cost |
+| --- | --- | --- | --- |
+| complex | switched | 1 | $1.00 |
+
+No session has a token reading yet. Sessions rated from this version on record their tokens at the end of each turn.
+
+Sessions differ in task, so this shows association, not cause.`)
+})

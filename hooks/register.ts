@@ -22,7 +22,7 @@ import {
 } from './lib/models.ts'
 import { decide, dropEffort, dropModel, endOverride, onModel, type Override, overrideLine, retarget, stepEffort } from './lib/override.ts'
 import { loadPicks, PICKER_KEYS, PICKERS, type Picks, REVIEWER, reviewer, shows } from './lib/pickers.ts'
-import { isoDate, kind, tally, usd } from './lib/stats.ts'
+import { COMPACT_NUMBER, isoDate, kind, tally, usd } from './lib/stats.ts'
 
 // A band row: a cell between controls, wrapping to a second row where the band is too narrow for every pick's label.
 // rowGap is a step name, so each surface sizes it: the desktop's gap-sm token (0.5rem, 0.75rem in comfortable density), where with no gap a
@@ -41,8 +41,6 @@ const WINDOW_CAP = 200_000
 const weight = (percent: number | undefined, tokens: number | undefined): number | undefined =>
   tokens === undefined ? percent : Math.max(percent ?? 0, Math.round((tokens / WINDOW_CAP) * 100))
 const CLEAR = 'Clear'
-/** Token counts as the row shows them: 48.2K, 1.2M. */
-const COMPACT_NUMBER = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 const COMPACT = 'Compact'
 
 /**
@@ -702,6 +700,7 @@ export const register: Register = (on, options) => {
       prompts,
       // Absent until the first response of the live window.
       ctx: usage?.context.percent,
+      tokens: usage?.context.tokens,
       effort: ran,
     }
     // Only a figure that is present and differs from the one last written; the others stay as they were on the entry. The exception is
