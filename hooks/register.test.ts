@@ -1543,6 +1543,7 @@ type Decision = {
   /** What entries logged before `prompts` hold. */
   turns?: number
   ctx?: number
+  tokens?: number
   effort?: string
   at?: string
 }
