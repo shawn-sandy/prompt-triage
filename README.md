@@ -296,7 +296,7 @@ band (the context ring, Compact), so the mod's controls read as a group:
 ```text
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Triage  Goal: Auto  Workflow: As written  Scope: As written  Run in: This session  [r] Refine                │
-│ Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens · 26% context   Manage context             │
+│ Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens   Manage context             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -347,18 +347,18 @@ prompt, so the model dialog does not offer **Refine prompt** again for it.
 ### The status row
 
 After the first prompt, the bottom row of the Triage section shows a **Session
-estimate**: what the session has cost, how many prompts it has had and how
-many tokens are in the context window and what share of it they fill, and how
+estimate**: what the session has cost, how many prompts it has had, how
+many tokens were in the context window at the last response, and how
 long the session has been active (the summed run time of its turns, which
 restarts on `/clear`, `/resume`, `/branch` and a plugin reload), with a **Manage context**
-button that the share decides. Only prompts you send count,
+button that the context fill decides (the row does not print the fill). Only prompts you send count,
 from any surface: slash commands such as `/compact` do not, nor do messages
 delivered to the session (a background task's notification, a scheduled
 prompt, another session's message). A compaction keeps the
 count, and `/clear` starts it over:
 
 ```text
-Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens · 26% context   Manage context
+Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens   Manage context
 ```
 
 The figures update whenever the engine reports the cost or context moved,
@@ -368,7 +368,7 @@ button appears. Pressing it opens a dialog that offers both, recommending **Clea
 60% context and **Compact** from 60%. Both cutoffs are measured against at most
 200,000 tokens, so on a 1M window the button appears at 50,000 tokens and Compact is
 recommended from 120,000, rather than at 250,000 and 600,000, since each turn
-re-reads the whole context. The row still shows the reported percent. **Compact**
+re-reads the whole context. The row prints no percent. **Compact**
 keeps a summary to go on with the task, and **Clear** starts fresh for an
 unrelated one. The choice runs `/compact` or `/clear` once the session is idle.
 Closing the dialog runs nothing. The row shows whatever the `band` setting is.

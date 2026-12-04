@@ -2487,7 +2487,7 @@ test('a Clear or Compact the session refuses says so in a toast', async ($, on) 
   expect(seen.toasts.length).toBe(1)
 })
 
-test('the status row shows cost, prompts and tokens in context on both surfaces, with or without the pickers', async ($, on) => {
+test('the status row shows cost, prompts and tokens, with no context percent, on both surfaces, with or without the pickers', async ($, on) => {
   const s: Setup = { turns: 3, surfaces: ['desktop'], tokens: 48_213 }
   engine(on, s)
   for (const [surface, draft] of [
@@ -2500,7 +2500,8 @@ test('the status row shows cost, prompts and tokens in context on both surfaces,
     s.pct = 30
     const ui = await band($, surface)
     // The context percent, which picks the Manage context button, follows the token count.
-    expect(await ui.find({ type: 'Text', text: /\$0\.42\b.*\b3 prompts\b.*\b48\.2K tokens · 30% context\b/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\$0\.42\b.*\b3 prompts\b.*\b48\.2K tokens\b/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /% context/ })).toBeUndefined()
     // The row is inside the Triage section, left-aligned with its controls.
     expect(keysIn((await ui.find({ key: 'triage' })) as Node | undefined)).toContain('status')
     expect((await ui.find({ key: 'status' }))?.props.justifyContent).toBeUndefined()
@@ -2580,6 +2581,14 @@ test('on a large window 150K tokens at 15% context recommends Compact', async ($
   await settle()
   expect(seen.asked[0]?.[1]).toMatch(/^Clear\b/)
   expect(seen.ran).toEqual(['compact'])
+})
+
+test('on a large window the row prints the tokens but no context percent, while the button still shows', async ($, on) => {
+  engine(on, { turns: 3, usd: 0.2, pct: 15, tokens: 150_000 })
+  const ui = await band($)
+  expect(await ui.find({ type: 'Text', text: /\b150K tokens\b/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /% context/ })).toBeUndefined()
+  expect(await ui.find({ key: 'tidy' })).toBeDefined()
 })
 
 test('on a large window 30K tokens at 3% context draws no button', async ($, on) => {

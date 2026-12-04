@@ -52,9 +52,8 @@ const COMPACT = 'Compact'
 async function tidy($: EngineInterface, percent: number | undefined, tokens: number | undefined): Promise<void> {
   const first = (weight(percent, tokens) ?? 0) >= COMPACT_AT ? COMPACT : CLEAR
   const options = [`${first} (recommended)`, first === COMPACT ? CLEAR : COMPACT]
-  const fill = percent === undefined ? '' : `Context is ${percent}% full. `
   const answer = await $.ui
-    .ask(`${fill}Compact keeps a summary to go on with this task; Clear starts fresh for an unrelated one. Which?`, { header: 'Context', options })
+    .ask(`Compact keeps a summary to go on with this task; Clear starts fresh for an unrelated one. Which?`, { header: 'Context', options })
     .catch(() => undefined)
   const i = answer === undefined ? -1 : options.indexOf(answer)
   if (i < 0) return
@@ -404,7 +403,6 @@ export const register: Register = (on, options) => {
               // Nothing before the first turn ends, and nothing for a total under a second.
               count.activeMs < 1000 ? '' : `${duration(count.activeMs)} active`,
               tokens === undefined ? '' : `${COMPACT_NUMBER.format(tokens)} tokens`,
-              percent === undefined ? '' : `${percent}% context`,
             ]
               .filter(Boolean)
               .join(' · ')}`,
