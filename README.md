@@ -296,7 +296,7 @@ band (the context ring, Compact), so the mod's controls read as a group:
 ```text
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Triage  Goal: Auto  Workflow: As written  Scope: As written  Run in: This session  [r] Refine                │
-│ Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens · 26% context   Manage context             │
+│ Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens   Manage context             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -347,18 +347,18 @@ prompt, so the model dialog does not offer **Refine prompt** again for it.
 ### The status row
 
 After the first prompt, the bottom row of the Triage section shows a **Session
-estimate**: what the session has cost, how many prompts it has had and how
-many tokens are in the context window and what share of it they fill, and how
+estimate**: what the session has cost, how many prompts it has had, how
+many tokens were in the context window at the last response, and how
 long the session has been active (the summed run time of its turns, which
 restarts on `/clear`, `/resume`, `/branch` and a plugin reload), with a **Manage context**
-button that the share decides. Only prompts you send count,
+button that the context fill decides (the row does not print the fill). Only prompts you send count,
 from any surface: slash commands such as `/compact` do not, nor do messages
 delivered to the session (a background task's notification, a scheduled
 prompt, another session's message). A compaction keeps the
 count, and `/clear` starts it over:
 
 ```text
-Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens · 26% context   Manage context
+Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens   Manage context
 ```
 
 The figures update whenever the engine reports the cost or context moved,
@@ -368,9 +368,7 @@ button appears. Pressing it opens a dialog that offers both, recommending **Clea
 60% context and **Compact** from 60%. Both cutoffs are measured against at most
 200,000 tokens, so on a 1M window the button appears at 50,000 tokens and Compact is
 recommended from 120,000, rather than at 250,000 and 600,000, since each turn
-re-reads the whole context. The row and the dialog print the percent as `/context` and the desktop panel give it (the breakdown of the whole window
-against its compaction window), read after each turn whose context moved; until then, and after `/clear` or a compaction, they print the
-status line's percent. The cutoffs above still follow the status line's percent and tokens. **Compact**
+re-reads the whole context. The row prints no percent. **Compact**
 keeps a summary to go on with the task, and **Clear** starts fresh for an
 unrelated one. The choice runs `/compact` or `/clear` once the session is idle.
 Closing the dialog runs nothing. The row shows whatever the `band` setting is.
@@ -394,7 +392,7 @@ it never makes the `prompt.submit` call, and it runs no other command.
 | `agent.spawn` | Each subagent about to start. | After a switch up to `opus` or `fable`, sets the built-in Explore subagent's model to `haiku` when its request names none. A resumed run, a teammate, another agent type and an Explore agent from a plugin or from you pass through untouched. |
 | `turn.complete` | The end of each main-loop turn. Subagent turns pass through untouched. | Changes nothing in the turn. Redraws the band so the status row shows the prompt a send added even when the cost and context did not move. After a rated first prompt, reads the session's cost, context percent and effort, and works out the prompts sent since the decision, and, for each that changed, sets it on this session's entry in the decision log. If the hook fails, the turn ends unchanged. |
 | `session.end` | The session ends, or `/clear`, `/resume` or `/branch` runs. | Lets the session end as it would. Redraws the band so the status row drops the ended conversation's figures. Stops recording onto the ended session's entry. After `/clear` sets the prompt count to zero, marks the next prompt to be rated as a first prompt, ends the model override, the effort minimum and a spent **Refine prompt** offer, clears their status line, and closes a band Refine's result row; after `/resume` or `/branch` reads the count afresh from the new conversation. |
-| `session.measure` | After each main-loop turn whose figures moved, and when a rate-limit window moves. | Changes nothing in the turn. Redraws the band when the cost or context moved, so the status row shows the new figures; when the context moved it first reads the `/context` breakdown percent (a local estimate) for the row. |
+| `session.measure` | After each main-loop turn whose figures moved, and when a rate-limit window moves. | Changes nothing. Redraws the band when the cost or context moved, so the status row shows the new figures. |
 | `session.compact` | Each compaction of the main conversation: `/compact`, automatic, or picked in the **Manage context** dialog. | Changes nothing in the compaction. Redraws the band. The prompt count is kept, since a compaction sends no prompt; the user turns it summarized away are added only when the count is first read after it, as after a `/resume`. A precompute pass is passed through untouched. |
 | `command.run` (`/refine-prompt` only) | Each run of `/refine-prompt`. | Reviews the prompt given with the band's picks, asks up to three clarifying questions, and puts the rewrite in the prompt box. Sends nothing. |
 | `command.run` (`/triage-stats` only) | Each run of `/triage-stats`, with or without `since <date>`. | Reads the decision log from the store and prints the tally, or a usage line for a date that is not a real ISO date. Changes nothing. |

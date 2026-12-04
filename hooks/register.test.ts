@@ -49,8 +49,6 @@ type Setup = {
   usageFails?: boolean
   /** The context percent, or one reading per `$.session.usage()` call in order; undefined leaves `context.percent` out, as on a fresh session. */
   pct?: number | number[]
-  /** The breakdown's percent (`context.breakdown.percentage`), as /context and the desktop panel give it; answered only to a `breakdown` call. */
-  panel?: number
   /** The tokens the last response was answered over (`context.tokens`); undefined leaves them out, as on a fresh session. */
   tokens?: number
   /** Every `$.session.turns()` call rejects; set it after the first prompt, which reads the turn count too. */
@@ -122,10 +120,8 @@ function engine(on: On, s: Setup) {
   on('session.surfaces', () => ({ value: s.surfaces ?? ['terminal'] }))
   on('prompt.read', () => ({ value: { text: s.draft ?? '', cursor: (s.draft ?? '').length } }))
   on('session.id', () => ({ value: SESSION_ID }))
-  on('session.usage', (_$, args?: { breakdown?: string }) => {
+  on('session.usage', () => {
     if (s.usageFails) throw new Error('usage unavailable')
-    // A breakdown call reads no status-line reading, so it leaves the cost and percent sequences alone.
-    if (args?.breakdown) return { value: { startedAt: 0, context: { window: 200_000, ...(s.panel === undefined ? {} : { breakdown: { percentage: s.panel } }) }, rateLimits: [] } }
     const usd = Array.isArray(s.usd) ? s.usd.shift() : s.usd
     const percent = Array.isArray(s.pct) ? s.pct.shift() : s.pct
     return {
@@ -2491,7 +2487,7 @@ test('a Clear or Compact the session refuses says so in a toast', async ($, on) 
   expect(seen.toasts.length).toBe(1)
 })
 
-test('the status row shows cost, prompts and tokens in context on both surfaces, with or without the pickers', async ($, on) => {
+test('the status row shows cost, prompts and tokens, with no context percent, on both surfaces, with or without the pickers', async ($, on) => {
   const s: Setup = { turns: 3, surfaces: ['desktop'], tokens: 48_213 }
   engine(on, s)
   for (const [surface, draft] of [
@@ -2504,7 +2500,8 @@ test('the status row shows cost, prompts and tokens in context on both surfaces,
     s.pct = 30
     const ui = await band($, surface)
     // The context percent, which picks the Manage context button, follows the token count.
-    expect(await ui.find({ type: 'Text', text: /\$0\.42\b.*\b3 prompts\b.*\b48\.2K tokens · 30% context\b/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\$0\.42\b.*\b3 prompts\b.*\b48\.2K tokens\b/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /% context/ })).toBeUndefined()
     // The row is inside the Triage section, left-aligned with its controls.
     expect(keysIn((await ui.find({ key: 'triage' })) as Node | undefined)).toContain('status')
     expect((await ui.find({ key: 'status' }))?.props.justifyContent).toBeUndefined()
@@ -2586,28 +2583,12 @@ test('on a large window 150K tokens at 15% context recommends Compact', async ($
   expect(seen.ran).toEqual(['compact'])
 })
 
-test('on a large window the row shows the reported percent, not the capped fill the button uses', async ($, on) => {
+test('on a large window the row prints the tokens but no context percent, while the button still shows', async ($, on) => {
   engine(on, { turns: 3, usd: 0.2, pct: 15, tokens: 150_000 })
   const ui = await band($)
-  expect(await ui.find({ type: 'Text', text: /\b15% context\b/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\b75% context\b/ })).toBeUndefined()
-})
-
-test('after a context measurement the row and the dialog show the breakdown percent; the button still follows the status line', async ($, on) => {
-  engine(on, { turns: 3, usd: 0.2, pct: 3, tokens: 30_000, panel: 49 })
-  expect(await (await band($)).find({ type: 'Text', text: /\b3% context\b/ })).toBeDefined()
-  await $.session.measure({ context: { window: 200_000, percent: 3 }, rateLimits: [], cost: { usd: 0.2 }, changed: ['context'] })
-  const ui = await band($)
-  expect(await ui.find({ type: 'Text', text: /\b49% context\b/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\b3% context\b/ })).toBeUndefined()
-  // 30K tokens against the cap is 15%, under the button's cutoff, whatever the panel says.
-  expect(await ui.find({ key: 'tidy' })).toBeUndefined()
-})
-
-test('a breakdown that cannot be read leaves the row on the status line percent', async ($, on) => {
-  engine(on, { turns: 3, usd: 0.2, pct: 3, tokens: 30_000 })
-  await $.session.measure({ context: { window: 200_000, percent: 3 }, rateLimits: [], cost: { usd: 0.2 }, changed: ['context'] })
-  expect(await (await band($)).find({ type: 'Text', text: /\b3% context\b/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\b150K tokens\b/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /% context/ })).toBeUndefined()
+  expect(await ui.find({ key: 'tidy' })).toBeDefined()
 })
 
 test('on a large window 30K tokens at 3% context draws no button', async ($, on) => {

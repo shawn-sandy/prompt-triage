@@ -49,12 +49,11 @@ const COMPACT = 'Compact'
  * command loses or rewrites the conversation. `$.ui.ask` answers a typed label the same as a picked one, so typing a label in full,
  * "Clear (recommended)" included, runs it; a bare "Clear" when Clear is the recommended option is not a label and runs nothing.
  */
-async function tidy($: EngineInterface, percent: number | undefined, tokens: number | undefined, shown = percent): Promise<void> {
+async function tidy($: EngineInterface, percent: number | undefined, tokens: number | undefined): Promise<void> {
   const first = (weight(percent, tokens) ?? 0) >= COMPACT_AT ? COMPACT : CLEAR
   const options = [`${first} (recommended)`, first === COMPACT ? CLEAR : COMPACT]
-  const fill = shown === undefined ? '' : `Context is ${shown}% full. `
   const answer = await $.ui
-    .ask(`${fill}Compact keeps a summary to go on with this task; Clear starts fresh for an unrelated one. Which?`, { header: 'Context', options })
+    .ask(`Compact keeps a summary to go on with this task; Clear starts fresh for an unrelated one. Which?`, { header: 'Context', options })
     .catch(() => undefined)
   const i = answer === undefined ? -1 : options.indexOf(answer)
   if (i < 0) return
@@ -362,10 +361,6 @@ export const register: Register = (on, options) => {
   let ran: ModelEffort | undefined
   // Set by a /clear, so the next prompt is rated as a first prompt even while the turn count still includes the cleared one's.
   let cleared = false
-  // The context percent as /context and the desktop panel give it (the breakdown against the compaction window), refreshed when the
-  // engine reports the context moved. Undefined until then, and after /clear or a compaction, when the row shows the status line's percent.
-  // ponytail: one 'summary' (local estimate) breakdown per measure, not per redraw; 'full' counts with the token-count API and costs a call.
-  let panelPct: number | undefined
 
   // The Triage section of the band: Goal, Workflow and Scope pickers and Refine (or the result row after one), on the desktop the Run in picker,
   // and after the first prompt the status row, in one bordered box above whatever else draws the band; a survey holds the band alone.
@@ -389,8 +384,6 @@ export const register: Register = (on, options) => {
     const percent = usage?.context.percent
     const tokens = usage?.context.tokens
     const cost = usage?.cost?.usd
-    // What the row and the dialog print; the button's cutoffs keep using the status line's percent and tokens.
-    const shownPct = panelPct ?? percent
     // The section's name. The first row drawn carries it: the controls row where one shows (the desktop, or a refine band), else the status row.
     const label = h(Text, { key: 'label', dimColor: true, bold: true }, 'Triage')
     const controls = desktop || refining
@@ -410,7 +403,6 @@ export const register: Register = (on, options) => {
               // Nothing before the first turn ends, and nothing for a total under a second.
               count.activeMs < 1000 ? '' : `${duration(count.activeMs)} active`,
               tokens === undefined ? '' : `${COMPACT_NUMBER.format(tokens)} tokens`,
-              shownPct === undefined ? '' : `${shownPct}% context`,
             ]
               .filter(Boolean)
               .join(' · ')}`,
@@ -430,7 +422,7 @@ export const register: Register = (on, options) => {
                   $.clock.after(
                     0,
                     () =>
-                      void tidy($, percent, tokens, shownPct)
+                      void tidy($, percent, tokens)
                         .catch(() => $.ui.toast('Clear or compact failed'))
                         .finally(() => {
                           tidying = false
@@ -727,7 +719,6 @@ export const register: Register = (on, options) => {
   on('session.end', ($, e, next) => {
     tracked = undefined
     ran = undefined
-    panelPct = undefined
     cleared = e.reason === 'clear'
     endCount(count, cleared)
     // The next first prompt after /clear is rated afresh, so the cleared conversation's override, effort and spent Refine offer
@@ -745,14 +736,8 @@ export const register: Register = (on, options) => {
 
   // The engine raises this after each main-thread turn whose figures moved, and when a rate-limit window moves. turn.complete's redraw
   // can read $.session.usage() before the figures move, so this one shows them. Rate limits are not on the row.
-  on('session.measure', async ($, e, next) => {
-    if (!e.changed.includes('context')) {
-      if (e.changed.includes('cost')) $.ui.invalidate('ui.render')
-      return next(e)
-    }
-    // Read before the redraw so the row shows the new figure at once; a failed read leaves the row on the status line's percent.
-    panelPct = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown?.percentage
-    $.ui.invalidate('ui.render')
+  on('session.measure', ($, e, next) => {
+    if (e.changed.includes('cost') || e.changed.includes('context')) $.ui.invalidate('ui.render')
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -762,7 +747,6 @@ export const register: Register = (on, options) => {
     if (e.agentId || e.trigger === 'precompute') return next(e)
     const before = await $.session.turns().catch(() => undefined)
     const r = await next(e)
-    panelPct = undefined
     const after = await $.session.turns().catch(() => undefined)
     if (before !== undefined && after !== undefined && after < before) count.compacted += before - after
     $.ui.invalidate('ui.render')
