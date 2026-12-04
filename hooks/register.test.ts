@@ -2582,10 +2582,11 @@ test('on a large window 150K tokens at 15% context recommends Compact', async ($
   expect(seen.ran).toEqual(['compact'])
 })
 
-test('on a large window the row shows the capped fill the button uses, not the raw percent', async ($, on) => {
+test('on a large window the row shows the reported percent, not the capped fill the button uses', async ($, on) => {
   engine(on, { turns: 3, usd: 0.2, pct: 15, tokens: 150_000 })
   const ui = await band($)
-  expect(await ui.find({ type: 'Text', text: /\b75% context\b/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\b15% context\b/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\b75% context\b/ })).toBeUndefined()
 })
 
 test('on a large window 30K tokens at 3% context draws no button', async ($, on) => {
