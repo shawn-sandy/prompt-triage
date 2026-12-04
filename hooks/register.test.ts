@@ -49,6 +49,8 @@ type Setup = {
   usageFails?: boolean
   /** The context percent, or one reading per `$.session.usage()` call in order; undefined leaves `context.percent` out, as on a fresh session. */
   pct?: number | number[]
+  /** The breakdown's percent (`context.breakdown.percentage`), as /context and the desktop panel give it; answered only to a `breakdown` call. */
+  panel?: number
   /** The tokens the last response was answered over (`context.tokens`); undefined leaves them out, as on a fresh session. */
   tokens?: number
   /** Every `$.session.turns()` call rejects; set it after the first prompt, which reads the turn count too. */
@@ -120,8 +122,10 @@ function engine(on: On, s: Setup) {
   on('session.surfaces', () => ({ value: s.surfaces ?? ['terminal'] }))
   on('prompt.read', () => ({ value: { text: s.draft ?? '', cursor: (s.draft ?? '').length } }))
   on('session.id', () => ({ value: SESSION_ID }))
-  on('session.usage', () => {
+  on('session.usage', (_$, args?: { breakdown?: string }) => {
     if (s.usageFails) throw new Error('usage unavailable')
+    // A breakdown call reads no status-line reading, so it leaves the cost and percent sequences alone.
+    if (args?.breakdown) return { value: { startedAt: 0, context: { window: 200_000, ...(s.panel === undefined ? {} : { breakdown: { percentage: s.panel } }) }, rateLimits: [] } }
     const usd = Array.isArray(s.usd) ? s.usd.shift() : s.usd
     const percent = Array.isArray(s.pct) ? s.pct.shift() : s.pct
     return {
@@ -2587,6 +2591,23 @@ test('on a large window the row shows the reported percent, not the capped fill 
   const ui = await band($)
   expect(await ui.find({ type: 'Text', text: /\b15% context\b/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /\b75% context\b/ })).toBeUndefined()
+})
+
+test('after a context measurement the row and the dialog show the breakdown percent; the button still follows the status line', async ($, on) => {
+  engine(on, { turns: 3, usd: 0.2, pct: 3, tokens: 30_000, panel: 49 })
+  expect(await (await band($)).find({ type: 'Text', text: /\b3% context\b/ })).toBeDefined()
+  await $.session.measure({ context: { window: 200_000, percent: 3 }, rateLimits: [], cost: { usd: 0.2 }, changed: ['context'] })
+  const ui = await band($)
+  expect(await ui.find({ type: 'Text', text: /\b49% context\b/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\b3% context\b/ })).toBeUndefined()
+  // 30K tokens against the cap is 15%, under the button's cutoff, whatever the panel says.
+  expect(await ui.find({ key: 'tidy' })).toBeUndefined()
+})
+
+test('a breakdown that cannot be read leaves the row on the status line percent', async ($, on) => {
+  engine(on, { turns: 3, usd: 0.2, pct: 3, tokens: 30_000 })
+  await $.session.measure({ context: { window: 200_000, percent: 3 }, rateLimits: [], cost: { usd: 0.2 }, changed: ['context'] })
+  expect(await (await band($)).find({ type: 'Text', text: /\b3% context\b/ })).toBeDefined()
 })
 
 test('on a large window 30K tokens at 3% context draws no button', async ($, on) => {
