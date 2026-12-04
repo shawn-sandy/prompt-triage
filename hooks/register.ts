@@ -22,7 +22,7 @@ import {
 } from './lib/models.ts'
 import { decide, dropEffort, dropModel, endOverride, onModel, type Override, overrideLine, retarget, stepEffort } from './lib/override.ts'
 import { loadPicks, PICKER_KEYS, PICKERS, type Picks, REVIEWER, reviewer, shows } from './lib/pickers.ts'
-import { isoDate, kind, tally, usd } from './lib/stats.ts'
+import { COMPACT_NUMBER, isoDate, kind, tally, usd } from './lib/stats.ts'
 
 // A band row: a cell between controls, wrapping to a second row where the band is too narrow for every pick's label.
 // rowGap is a step name, so each surface sizes it: the desktop's gap-sm token (0.5rem, 0.75rem in comfortable density), where with no gap a
@@ -381,7 +381,7 @@ export const register: Register = (on, options) => {
     const { Box, Button, Select, Text } = $.ui.resolve(e)
     const redraw = () => $.ui.invalidate('ui.render')
 
-    // The percent and tokens pick the button and the dialog's wording; the row itself no longer prints them.
+    // The percent still picks the button; the row shows the tokens behind it, the input the last response was answered over.
     const percent = usage?.context.percent
     const tokens = usage?.context.tokens
     const cost = usage?.cost?.usd
@@ -403,6 +403,8 @@ export const register: Register = (on, options) => {
               `${prompts} prompt${prompts === 1 ? '' : 's'}`,
               // Nothing before the first turn ends, and nothing for a total under a second.
               count.activeMs < 1000 ? '' : `${duration(count.activeMs)} active`,
+              tokens === undefined ? '' : `${COMPACT_NUMBER.format(tokens)} tokens`,
+              percent === undefined ? '' : `${percent}% context`,
             ]
               .filter(Boolean)
               .join(' · ')}`,
