@@ -52,7 +52,8 @@ const COMPACT = 'Compact'
 async function tidy($: EngineInterface, percent: number | undefined, tokens: number | undefined): Promise<void> {
   const first = (weight(percent, tokens) ?? 0) >= COMPACT_AT ? COMPACT : CLEAR
   const options = [`${first} (recommended)`, first === COMPACT ? CLEAR : COMPACT]
-  const fill = percent === undefined ? '' : `Context is ${percent}% full. `
+  const fillPct = weight(percent, tokens)
+  const fill = fillPct === undefined ? '' : `Context is ${fillPct}% full. `
   const answer = await $.ui
     .ask(`${fill}Compact keeps a summary to go on with this task; Clear starts fresh for an unrelated one. Which?`, { header: 'Context', options })
     .catch(() => undefined)
@@ -385,6 +386,8 @@ export const register: Register = (on, options) => {
     const percent = usage?.context.percent
     const tokens = usage?.context.tokens
     const cost = usage?.cost?.usd
+    // The same fill the button's thresholds use, so the percent shown and the button agree.
+    const fill = weight(percent, tokens)
     // The section's name. The first row drawn carries it: the controls row where one shows (the desktop, or a refine band), else the status row.
     const label = h(Text, { key: 'label', dimColor: true, bold: true }, 'Triage')
     const controls = desktop || refining
@@ -404,7 +407,7 @@ export const register: Register = (on, options) => {
               // Nothing before the first turn ends, and nothing for a total under a second.
               count.activeMs < 1000 ? '' : `${duration(count.activeMs)} active`,
               tokens === undefined ? '' : `${COMPACT_NUMBER.format(tokens)} tokens`,
-              percent === undefined ? '' : `${percent}% context`,
+              fill === undefined ? '' : `${fill}% context`,
             ]
               .filter(Boolean)
               .join(' · ')}`,
