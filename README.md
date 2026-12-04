@@ -296,7 +296,7 @@ band (the context ring, Compact), so the mod's controls read as a group:
 ```text
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Triage  Goal: Auto  Workflow: As written  Scope: As written  Run in: This session  [r] Refine                │
-│ Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens · 26% context   Manage context             │
+│ Session estimate: $0.42 · 3 prompts · 3m 5s active   Manage context             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -347,18 +347,17 @@ prompt, so the model dialog does not offer **Refine prompt** again for it.
 ### The status row
 
 After the first prompt, the bottom row of the Triage section shows a **Session
-estimate**: what the session has cost, how many prompts it has had and how
-many tokens are in the context window and what share of it they fill, and how
+estimate**: what the session has cost, how many prompts it has had, and how
 long the session has been active (the summed run time of its turns, which
 restarts on `/clear`, `/resume`, `/branch` and a plugin reload), with a **Manage context**
-button that the share decides. Only prompts you send count,
+button that the context fill decides (the row does not print the fill). Only prompts you send count,
 from any surface: slash commands such as `/compact` do not, nor do messages
 delivered to the session (a background task's notification, a scheduled
 prompt, another session's message). A compaction keeps the
 count, and `/clear` starts it over:
 
 ```text
-Session estimate: $0.42 · 3 prompts · 3m 5s active · 52.6K tokens · 26% context   Manage context
+Session estimate: $0.42 · 3 prompts · 3m 5s active   Manage context
 ```
 
 The figures update whenever the engine reports the cost or context moved,
@@ -368,7 +367,7 @@ button appears. Pressing it opens a dialog that offers both, recommending **Clea
 60% context and **Compact** from 60%. Both cutoffs are measured against at most
 200,000 tokens, so on a 1M window the button appears at 50,000 tokens and Compact is
 recommended from 120,000, rather than at 250,000 and 600,000, since each turn
-re-reads the whole context. The row still shows the reported percent. **Compact**
+re-reads the whole context. The dialog still names the reported percent. **Compact**
 keeps a summary to go on with the task, and **Clear** starts fresh for an
 unrelated one. The choice runs `/compact` or `/clear` once the session is idle.
 Closing the dialog runs nothing. The row shows whatever the `band` setting is.
@@ -385,7 +384,7 @@ it never makes the `prompt.submit` call, and it runs no other command.
 | Hook | When it acts | What it may change |
 | --- | --- | --- |
 | `session.start` | Each session start. | Registers the `/refine-prompt` and `/triage-stats` commands, and reads the conversation's prompt count once, before any slash command you type adds a user turn to the transcript. |
-| `ui.render` (`AbovePrompt` only) | Each draw of the band above the prompt input, unless a survey holds the band. | Draws the bordered Triage section: the refine controls (Goal, Workflow and Scope pickers and **Refine**, or the result row after a refine) when the draft meets the `band` setting, after the first prompt the status row (cost, prompts, tokens in context and **Manage context**, which runs `/clear` or `/compact` when you pick one in its dialog), and in the desktop app the **Run in** picker. The section sits above whatever else draws the band. **Refine** puts its rewrite in the prompt box and **Restore original** puts the draft back; nothing else changes until you send. |
+| `ui.render` (`AbovePrompt` only) | Each draw of the band above the prompt input, unless a survey holds the band. | Draws the bordered Triage section: the refine controls (Goal, Workflow and Scope pickers and **Refine**, or the result row after a refine) when the draft meets the `band` setting, after the first prompt the status row (cost, prompts, active time and **Manage context**, which runs `/clear` or `/compact` when you pick one in its dialog), and in the desktop app the **Run in** picker. The section sits above whatever else draws the band. **Refine** puts its rewrite in the prompt box and **Restore original** puts the draft back; nothing else changes until you send. |
 | `prompt.edit`, `prompt.change` | Each change to the prompt box. | Change nothing. Redraw the band when the draft starts or stops meeting the `band` setting. |
 | `prompt.submit` | On any prompt you send (typed, including over a running turn, or through Remote Control) that is not a slash command or a meta prompt while **Run in** is set to **New session**; otherwise only on the first prompt of a fresh session or of the conversation after a `/clear`, when no turn is running. Every other submission passes through untouched. | Adds the new-session instruction to the prompt's context when **Run in** is set to **New session** (then resets the picker) or when you choose **Open in a new session**. When you choose **Refine prompt**, holds the prompt back, asks up to three clarifying questions, and puts the rewrite in the prompt box; the prompt text is otherwise never changed. Appends the decision to the log in the store. Counts each prompt that enters toward the status row's prompt count and the first-prompt check, and redraws the band so the row shows it at once; a slash command, a meta prompt, a dropped prompt and a delivery you did not send (a task notification, a scheduled prompt, another session's or a plugin's own message) are not counted. If the hook fails, the prompt is sent unchanged and still counted. |
 | `turn.step` | Each model request while an override, an effort minimum or a lowered effort is set. | Sets the request's model to the one you picked, raises its effort to the minimum when it is lower, or sets it to `low` after **Keep model, effort low**. Subagent requests are left alone. Remembers the effort the request ran at, for the decision log. |
