@@ -124,6 +124,8 @@ previous head when that tag is missing, not only the commits just pushed. If any
 `feat:` or `feat(scope):`, the bump is minor; otherwise it is a patch. Changes that touch none
 of those paths do not release, but their subjects still count toward the next bump.
 
+When asked whether a version is released, check three things and report each one: the `version` in `.claude-plugin/plugin.json` on main, the `<plugin>--vX.Y.Z` tag on that bump commit, and the published GitHub release for that tag. A version counts as released only when all three agree. If any one is missing or differs, say which one and do not call it released.
+
 ## Files
 
 `assets/` holds the source icon files. The root `icon.png`, which `plugin.json` points at, is a
