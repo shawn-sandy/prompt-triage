@@ -368,10 +368,31 @@ button appears. Pressing it opens a dialog that offers both, recommending **Clea
 60% context and **Compact** from 60%. Both cutoffs are measured against at most
 200,000 tokens, so on a 1M window the button appears at 50,000 tokens and Compact is
 recommended from 120,000, rather than at 250,000 and 600,000, since each turn
-re-reads the whole context. The row prints no percent. **Compact**
+re-reads the whole context. The row prints no percent, except at a 400K auto-compact
+window (below). **Compact**
 keeps a summary to go on with the task, and **Clear** starts fresh for an
 unrelated one. The choice runs `/compact` or `/clear` once the session is idle.
 Closing the dialog runs nothing. The row shows whatever the `band` setting is.
+
+#### Context share at a 400K auto-compact window
+
+From Claude Code v2.1.334 (early December 2026), auto-compaction defaults to 400K tokens instead of
+about 1M on most 1M-context models: it summarizes the session near 367K, after a 33K buffer, to
+cut cost and context rot. The model's window is still 1M, so the percent Claude Code reports
+(tokens over 1M) stays low, here 10% at 100K tokens, even when compaction is close. That is why
+the percent was dropped from the row.
+
+The mod now reads the session's compaction window (`context.breakdown.rawMaxTokens`, from
+`$.session.usage({ breakdown: 'summary' })`). When it is exactly 400,000 and auto-compaction is on,
+the row shows the tokens' share of that window, so the figure says how near compaction is:
+
+```text
+Session estimate: $0.42 · 3 prompts · 3m 5s active · 100K tokens · 25% of 400K   Manage context
+```
+
+At any other window (the 1M window, a different `autoCompactWindow`, or auto-compaction off), or
+before a first response reports tokens, the row stays as before with no percent. The **Manage
+context** button is unchanged: it still follows the 200,000-token cap described above.
 
 ## Hooks
 

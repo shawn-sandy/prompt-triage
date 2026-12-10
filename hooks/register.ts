@@ -20,6 +20,7 @@ import {
   switchTo,
   type Tracked,
 } from './lib/models.ts'
+import { COMPACT_WINDOW, compactAt400k, windowShare } from './lib/context.ts'
 import { decide, dropEffort, dropModel, endOverride, onModel, type Override, overrideLine, retarget, stepEffort } from './lib/override.ts'
 import { loadPicks, PICKER_KEYS, PICKERS, type Picks, REVIEWER, reviewer, shows } from './lib/pickers.ts'
 import { COMPACT_NUMBER, isoDate, kind, tally, usd } from './lib/stats.ts'
@@ -375,7 +376,8 @@ export const register: Register = (on, options) => {
     await seedCount($, count)
     // An unread count shows no row, as before the first prompt.
     const prompts = count.sent ?? 0
-    const usage = prompts > 0 ? await $.session.usage().catch(() => undefined) : undefined
+    // The summary breakdown is read for its compaction window: the row shows a percent only when that is 400K.
+    const usage = prompts > 0 ? await $.session.usage({ breakdown: 'summary' }).catch(() => undefined) : undefined
     if (!desktop && !refining && !prompts) return next(e)
     const { Box, Button, Select, Text } = $.ui.resolve(e)
     const redraw = () => $.ui.invalidate('ui.render')
@@ -384,6 +386,9 @@ export const register: Register = (on, options) => {
     const percent = usage?.context.percent
     const tokens = usage?.context.tokens
     const cost = usage?.cost?.usd
+    // At a 400K auto-compact window the reported percent (against 1M) hides how near compaction is, so the row shows the tokens'
+    // share of 400K. Any other window keeps the row to tokens only, as before.
+    const share = compactAt400k(usage?.context.breakdown) ? windowShare(tokens, COMPACT_WINDOW) : undefined
     // The section's name. The first row drawn carries it: the controls row where one shows (the desktop, or a refine band), else the status row.
     const label = h(Text, { key: 'label', dimColor: true, bold: true }, 'Triage')
     const controls = desktop || refining
@@ -403,6 +408,7 @@ export const register: Register = (on, options) => {
               // Nothing before the first turn ends, and nothing for a total under a second.
               count.activeMs < 1000 ? '' : `${duration(count.activeMs)} active`,
               tokens === undefined ? '' : `${COMPACT_NUMBER.format(tokens)} tokens`,
+              share === undefined ? '' : `${share}% of ${COMPACT_NUMBER.format(COMPACT_WINDOW)}`,
             ]
               .filter(Boolean)
               .join(' · ')}`,
