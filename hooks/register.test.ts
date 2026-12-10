@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { REVIEWER, decide, dropModel, endOverride, retarget } from './register'
 import * as mod from './register'
+import { COMPACT_WINDOW, compactAt400k, windowShare } from './lib/context.ts'
 import type { Engine } from 'claude-code/testing'
 import type {
   AgentSpawnInput,
@@ -51,6 +52,10 @@ type Setup = {
   pct?: number | number[]
   /** The tokens the last response was answered over (`context.tokens`); undefined leaves them out, as on a fresh session. */
   tokens?: number
+  /** The auto-compact window (`context.breakdown.rawMaxTokens`) a usage call with `breakdown` reports; undefined leaves the breakdown out. */
+  compactWindow?: number
+  /** Whether that breakdown says auto-compaction is on; defaults to on. */
+  autoCompact?: boolean
   /** Every `$.session.turns()` call rejects; set it after the first prompt, which reads the turn count too. */
   turnsFails?: boolean
   /** Holds each `$.session.turns()` answer until it settles, answering the count read when the call began. */
@@ -120,14 +125,22 @@ function engine(on: On, s: Setup) {
   on('session.surfaces', () => ({ value: s.surfaces ?? ['terminal'] }))
   on('prompt.read', () => ({ value: { text: s.draft ?? '', cursor: (s.draft ?? '').length } }))
   on('session.id', () => ({ value: SESSION_ID }))
-  on('session.usage', () => {
+  on('session.usage', (_$, e) => {
     if (s.usageFails) throw new Error('usage unavailable')
     const usd = Array.isArray(s.usd) ? s.usd.shift() : s.usd
     const percent = Array.isArray(s.pct) ? s.pct.shift() : s.pct
     return {
       value: {
         startedAt: 0,
-        context: { window: 200_000, ...(percent === undefined ? {} : { percent }), ...(s.tokens === undefined ? {} : { tokens: s.tokens }) },
+        context: {
+          window: 200_000,
+          ...(percent === undefined ? {} : { percent }),
+          ...(s.tokens === undefined ? {} : { tokens: s.tokens }),
+          // Like the engine, the breakdown comes only when the call asks for one.
+          ...(s.compactWindow === undefined || !e?.breakdown
+            ? {}
+            : { breakdown: { rawMaxTokens: s.compactWindow, isAutoCompactEnabled: s.autoCompact ?? true } }),
+        },
         rateLimits: [],
         ...(usd === undefined ? {} : { cost: { usd } }),
       },
@@ -2589,6 +2602,56 @@ test('on a large window the row prints the tokens but no context percent, while 
   expect(await ui.find({ type: 'Text', text: /\b150K tokens\b/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /% context/ })).toBeUndefined()
   expect(await ui.find({ key: 'tidy' })).toBeDefined()
+})
+
+test('compactAt400k is true only for an auto-compact window of exactly 400K tokens with auto-compaction on', () => {
+  expect(COMPACT_WINDOW).toBe(400_000)
+  expect(compactAt400k({ rawMaxTokens: 400_000, isAutoCompactEnabled: true })).toBe(true)
+  expect(compactAt400k({ rawMaxTokens: 1_000_000, isAutoCompactEnabled: true })).toBe(false)
+  expect(compactAt400k({ rawMaxTokens: 200_000, isAutoCompactEnabled: true })).toBe(false)
+  expect(compactAt400k({ rawMaxTokens: 399_999, isAutoCompactEnabled: true })).toBe(false)
+  expect(compactAt400k({ rawMaxTokens: 400_001, isAutoCompactEnabled: true })).toBe(false)
+  expect(compactAt400k({ rawMaxTokens: 400_000, isAutoCompactEnabled: false })).toBe(false)
+  expect(compactAt400k(undefined)).toBe(false)
+})
+
+test('windowShare is the tokens as a whole percent of the window, and unknown without tokens', () => {
+  expect(windowShare(100_000, 400_000)).toBe(25)
+  expect(windowShare(367_000, 400_000)).toBe(92)
+  expect(windowShare(0, 400_000)).toBe(0)
+  expect(windowShare(undefined, 400_000)).toBeUndefined()
+})
+
+test('at a 400K auto-compact window the row shows the share of that window again', async ($, on) => {
+  engine(on, { turns: 3, usd: 0.2, pct: 10, tokens: 100_000, compactWindow: 400_000 })
+  const ui = await band($)
+  // 100K of 400K is 25%, not the 10% the 1M window reports: the share that counts is the one before compaction.
+  expect(await ui.find({ type: 'Text', text: /\b100K tokens · 25% of 400K\b/ })).toBeDefined()
+})
+
+test('the 400K share follows the tokens, and the button still follows the 200K cap', async ($, on) => {
+  engine(on, { turns: 3, usd: 0.2, pct: 15, tokens: 150_000, compactWindow: 400_000 })
+  const ui = await band($)
+  expect(await ui.find({ type: 'Text', text: /\b150K tokens · 38% of 400K\b/ })).toBeDefined()
+  expect(await ui.find({ key: 'tidy' })).toBeDefined()
+})
+
+for (const [name, extra] of [
+  ['a 1M auto-compact window', { compactWindow: 1_000_000 }],
+  ['auto-compaction off', { compactWindow: 400_000, autoCompact: false }],
+  ['no breakdown in the usage reading', {}],
+] as const) {
+  test(`the row shows no percent with ${name}`, async ($, on) => {
+    engine(on, { turns: 3, usd: 0.2, pct: 10, tokens: 100_000, ...extra })
+    const ui = await band($)
+    expect(await ui.find({ type: 'Text', text: /\b100K tokens\b/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /%/ })).toBeUndefined()
+  })
+}
+
+test('at a 400K window a fresh session with no tokens yet shows no percent', async ($, on) => {
+  engine(on, { turns: 3, usd: 0.2, compactWindow: 400_000 })
+  expect(await (await band($)).find({ type: 'Text', text: /%/ })).toBeUndefined()
 })
 
 test('on a large window 30K tokens at 3% context draws no button', async ($, on) => {
