@@ -43,7 +43,9 @@ for (const line of text.split('\n')) {
   } catch {
     continue
   }
-  if (entry.type === 'assistant' && !entry.isSidechain && typeof entry.message?.model === 'string') models.push(entry.message.model)
+  // A placeholder such as "<synthetic>" marks an interrupted turn or an API error, not a reply from a model.
+  const model = entry.message?.model
+  if (entry.type === 'assistant' && !entry.isSidechain && typeof model === 'string' && !model.startsWith('<')) models.push(model)
 }
 
 const wrong = models.filter(model => !model.includes(family))

@@ -14,7 +14,7 @@ artifact: e3f2596c-7063-48c2-a57c-a98ce76b9bfa
 - A `tool.call` hook on `mcp__ccd_session__start_session` that asks the person, with `$.ui.ask`, which model the new session should use.
 - The options come from prompt-triage's existing rating of the brief being sent (the same suggestion, step-down and keep-current choices the picker already offers).
 - The pick is written into the call's `model` argument before the tool runs.
-- The pick is logged to the decision log like any other triage choice.
+- ~~The pick is logged to the decision log.~~ Dropped in review: the log tallies the session's own model, so `/triage-stats` counted a new session's pick as a switch, and counted a hand-off twice.
 
 **Constraints:**
 - If the call already sets `model`, do not ask and do not change it.
@@ -44,3 +44,4 @@ artifact: e3f2596c-7063-48c2-a57c-a98ce76b9bfa
 - Live check of the hook itself in the desktop app: still pending. Desktop sessions run the installed copy, not this worktree.
 - Not asked: an offer's first call (title only), a proposal started as proposed (no brief), a fork, a cloud start, and a session already on haiku (nothing cheaper).
 - Follow-up: prompt-triage's own hand-off ("Open in a new session") starts with an offer, then sends the brief with `proposal_id` after the person clicks the card. The first version skipped any call with `proposal_id`, so that path got no picker (seen in a real hand-off at 23:21 UTC). That call is now asked, with a test. Not checked live: whether `start_session` honours `model` beside `proposal_id`.
+- Review fixes: start picks are no longer logged (test asserts the log stays empty), and `check-child-model.mjs` skips placeholder models such as `<synthetic>` (no test: the script has no harness).

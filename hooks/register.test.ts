@@ -409,7 +409,8 @@ test('starting a session asks which model it runs on here, and the pick goes int
   // start_session takes only the same model or a cheaper one, so no step up is offered.
   expect(seen.asked[0]).toEqual(['Start it on sonnet', 'Keep claude-opus-5-5', 'Start it on haiku'])
   expect(seen.started[0]?.model).toBe('sonnet')
-  expect(seen.store.decisions).toMatchObject([{ rating: 'moderate', from: 'claude-opus-5-5', to: 'sonnet' }])
+  // The log tallies this session's own model decisions; a new session's model is not one, and /triage-stats would count it as a switch.
+  expect(seen.store.decisions).toBeUndefined()
 })
 
 test('a start that names its model, or forks this conversation, is not asked about', async ($, on) => {

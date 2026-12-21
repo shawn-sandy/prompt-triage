@@ -817,12 +817,7 @@ export const register: Register = (on, options) => {
       .ask(`Claude is starting a new session. ${why}It would run on ${current}. Which model?`, { header: 'New session', options })
       .catch(() => undefined)
     const picked = cheaper.find(alias => answer === label(alias)) ?? cheaper.find(alias => alias === pickedModel(answer))
-    if (rated) {
-      const chose = answer === undefined ? 'dismissed' : picked ? `New session on ${picked}` : keep(current)
-      await log($, { rating: rated.rating, from: current, to: picked ?? current, chose, at: new Date().toISOString().slice(0, 10) }).catch(
-        () => undefined,
-      )
-    }
+    // Not logged: the decision log tallies this session's own model, and /triage-stats would count the new session's as a switch here.
     return next(picked ? { ...e, model: picked } : e)
   })
 
