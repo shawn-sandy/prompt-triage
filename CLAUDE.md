@@ -90,6 +90,7 @@ claude plugin test .           # runs hooks/register.test.ts
 node scripts/eval-rating.mjs   # scores the rating rubric; --baseline scores bare labels
 node scripts/eval-rating.mjs --runs 3   # the mean of 3 runs; one run varies by a few cases
 node scripts/eval-refine.mjs   # checks the refine reviewer asks nothing the agent can find itself; --runs N
+node scripts/check-child-model.mjs <session-id> sonnet   # a started session ran on the model it was given; see the verify skill
 ```
 
 The eval makes 168 `claude -p --model haiku` calls per run. One run of the unchanged rubric has

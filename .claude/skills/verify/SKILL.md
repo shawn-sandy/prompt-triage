@@ -20,6 +20,24 @@ claude -p --plugin-dir . "/refine-prompt Fix the login bug in src/auth/session.t
 - One haiku review: about 15 s, needs network to api.anthropic.com.
 - `claude -p --plugin-dir . "/refine-prompt"` prints the usage line.
 
+## A started session's model (desktop app, no plugin reload)
+
+`claude plugin test` checks that the start_session hook puts the picked `model` into the call. Whether
+the desktop app hands that model to the new session is checked here, from a desktop session:
+
+1. Call `start_session` with `initiation` "user_asked", `context` "fresh", `model` "sonnet" (a model
+   below the session's own) and a brief such as `Reply with the single word "ok" and stop.`
+2. When it ends its turn, the app's note names its Claude Code session id. Run:
+
+```bash
+node scripts/check-child-model.mjs <claude-session-id> sonnet
+```
+
+- PASS means every main-loop reply in its transcript came from sonnet. Exit 1 is a mismatch.
+- Checked on 2026-12-21: a session started with `model: "sonnet"` from an Opus session passed.
+- Not covered: whether `model` is honoured beside `proposal_id` (the offer path), which needs a
+  person to click the offer card.
+
 ## Interactive only
 
 The first-prompt dialog (Refine prompt), the Clarify questions, the drop line ("Held for review...")
