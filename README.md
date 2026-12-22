@@ -396,7 +396,7 @@ context** button is unchanged: it still follows the 200,000-token cap described 
 
 ## Hooks
 
-The mod registers fifteen hooks in `hooks/register.ts`. `prompt.submit` and
+The mod registers sixteen hooks in `hooks/register.ts`. `prompt.submit` and
 `command.run` are also the names of calls, so these hooks run whenever a
 prompt is submitted or `/model`, `/effort`, `/refine-prompt` or `/triage-stats` is run, whether you do it or
 other code (the app, another mod) does. The mod runs `/clear` or `/compact`
@@ -411,6 +411,7 @@ it never makes the `prompt.submit` call, and it runs no other command.
 | `prompt.submit` | On any prompt you send (typed, including over a running turn, or through Remote Control) that is not a slash command or a meta prompt while **Run in** is set to **New session**; otherwise only on the first prompt of a fresh session or of the conversation after a `/clear`, when no turn is running. Every other submission passes through untouched. | Adds the new-session instruction to the prompt's context when **Run in** is set to **New session** (then resets the picker) or when you choose **Open in a new session**. When you choose **Refine prompt**, holds the prompt back, asks up to three clarifying questions, and puts the rewrite in the prompt box; the prompt text is otherwise never changed. Appends the decision to the log in the store. Counts each prompt that enters toward the status row's prompt count and the first-prompt check, and redraws the band so the row shows it at once; a slash command, a meta prompt, a dropped prompt and a delivery you did not send (a task notification, a scheduled prompt, another session's or a plugin's own message) are not counted. If the hook fails, the prompt is sent unchanged and still counted. |
 | `turn.step` | Each model request while an override, an effort minimum or a lowered effort is set. | Sets the request's model to the one you picked, raises its effort to the minimum when it is lower, or sets it to `low` after **Keep model, effort low**. Subagent requests are left alone. Remembers the effort the request ran at, for the decision log. |
 | `agent.spawn` | Each subagent about to start. | After a switch up to `opus` or `fable`, sets the built-in Explore subagent's model to `haiku` when its request names none. A resumed run, a teammate, another agent type and an Explore agent from a plugin or from you pass through untouched. |
+| `tool.call` (`start_session` only) | Claude starting a new session in the desktop app with a brief and no `model`, not a fork or a cloud start. | Rates the brief and asks which model the new session runs on: the current one or a cheaper one, since `start_session` takes no stronger model. Sets the call's `model` to your pick; a dismissed question, or a failed ask, starts the session unchanged. Not logged. |
 | `turn.complete` | The end of each main-loop turn. Subagent turns pass through untouched. | Changes nothing in the turn. Redraws the band so the status row shows the prompt a send added even when the cost and context did not move. After a rated first prompt, reads the session's cost, context percent and effort, and works out the prompts sent since the decision, and, for each that changed, sets it on this session's entry in the decision log. If the hook fails, the turn ends unchanged. |
 | `session.end` | The session ends, or `/clear`, `/resume` or `/branch` runs. | Lets the session end as it would. Redraws the band so the status row drops the ended conversation's figures. Stops recording onto the ended session's entry. After `/clear` sets the prompt count to zero, marks the next prompt to be rated as a first prompt, ends the model override, the effort minimum and a spent **Refine prompt** offer, clears their status line, and closes a band Refine's result row; after `/resume` or `/branch` reads the count afresh from the new conversation. |
 | `session.measure` | After each main-loop turn whose figures moved, and when a rate-limit window moves. | Changes nothing. Redraws the band when the cost or context moved, so the status row shows the new figures. |
@@ -452,7 +453,8 @@ request returns the rating and, for a `moderate`, `complex` or `long-running`
 prompt, the one-line restatement, so the dialog never waits on a second call.
 A `simple` prompt gets the label only. Each **Refine prompt**,
 `/refine-prompt` or band **Refine** adds one `haiku` request, and a second when
-you answer its questions. The band makes no request while you type. `/triage-stats` makes no model
+you answer its questions. A `start_session` call with a brief and no `model` adds one
+`haiku` request for the brief. The band makes no request while you type. `/triage-stats` makes no model
 request at all.
 
 The `haiku` alias is not always Haiku 5.5. Per
@@ -545,7 +547,9 @@ The text of your first prompt is sent once per session to `haiku` through
 the one-line restatement. When you choose
 **Refine prompt**, run `/refine-prompt` or press **Refine** in the band, that prompt is also sent to `haiku`
 through `$.model.complete` for the review, and sent again with your answers
-when you answer its questions. The path check reads only whether
+when you answer its questions. When Claude starts a new session with `start_session`, the
+brief it wrote is sent to `haiku` through `$.model.complete` to rate it, once for each such
+call with a brief and no `model`. The path check reads only whether
 files exist, not their contents. The mod does not persist prompt data, the
 model override or the effort minimum; they are held in memory for the session.
 Two things are saved in the mod's store across sessions: the band's Goal,

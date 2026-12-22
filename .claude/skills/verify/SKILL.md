@@ -33,7 +33,8 @@ the desktop app hands that model to the new session is checked here, from a desk
 node scripts/check-child-model.mjs <claude-session-id> sonnet
 ```
 
-- PASS means every main-loop reply in its transcript came from sonnet. Exit 1 is a mismatch.
+- PASS means every main-loop reply in its transcript came from sonnet. Exit 1 is a mismatch, or no
+  main-loop replies yet (a session still starting, or one whose only replies are placeholders).
 - Checked on 2026-12-21: a session started with `model: "sonnet"` from an Opus session passed.
 - Not covered: whether `model` is honoured beside `proposal_id` (the offer path), which needs a
   person to click the offer card.
