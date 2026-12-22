@@ -108,6 +108,8 @@ function engine(on: On, s: Setup) {
   const ratings: ModelCompleteInput[] = []
   /** Every agent.spawn input that reached the engine, after the mod's hook. */
   const spawned: AgentSpawnInput[] = []
+  /** Every start_session call that reached the engine, after the mod's hook. */
+  const started: Record<string, unknown>[] = []
   let classified = 0
   let writes = 0
 
@@ -184,6 +186,11 @@ function engine(on: On, s: Setup) {
     return { value: s.rating ?? 'complex' }
   })
   on('tool.call', (_$, e, next) => {
+    // The desktop app's start_session beneath the plugin: it records the arguments the session would start with.
+    if (e.tool === START_SESSION) {
+      started.push(e)
+      return { result: 'started' }
+    }
     if (e.tool !== 'AskUserQuestion') return next(e)
     const q = e.questions[0]!
     completesAtAsk.push(completes)
@@ -272,8 +279,16 @@ function engine(on: On, s: Setup) {
     completesAtAsk,
     ratings,
     spawned,
+    started,
     classified: () => classified,
   }
+}
+
+const START_SESSION = 'mcp__ccd_session__start_session'
+
+/** Claude starting a session with start_session, with `args` beside the brief. */
+async function start($: Engine, args: Record<string, unknown> = {}) {
+  return await $.tool.call({ tool: START_SESSION, initiation: 'user_asked', title: 'Task', prompt: 'Add a settings page', ...args })
 }
 
 /** Submits a prompt as the person typing it. */
@@ -385,6 +400,46 @@ test('in the desktop app a complex prompt can be handed to a new session', async
   expect(seen.submitted[0]?.context?.some(c => c.includes('start_session'))).toBe(true)
   await step($)
   expect(seen.steps[0]?.model).toBe('claude-sonnet-5-5')
+})
+
+test('starting a session asks which model it runs on here, and the pick goes into the call', async ($, on) => {
+  const seen = engine(on, { model: 'claude-opus-5-5', rating: 'moderate', answer: 'Start it on sonnet' })
+
+  await start($)
+  // start_session takes only the same model or a cheaper one, so no step up is offered.
+  expect(seen.asked[0]).toEqual(['Start it on sonnet', 'Keep claude-opus-5-5', 'Start it on haiku'])
+  expect(seen.started[0]?.model).toBe('sonnet')
+  // The log tallies this session's own model decisions; a new session's model is not one, and /triage-stats would count it as a switch.
+  expect(seen.store.decisions).toBeUndefined()
+})
+
+test('a start that names its model, or forks this conversation, is not asked about', async ($, on) => {
+  const seen = engine(on, { model: 'claude-opus-5-5', rating: 'moderate', answer: 'Start it on sonnet' })
+
+  await start($, { model: 'haiku' })
+  await start($, { context: 'fork' })
+  expect(seen.asked.length).toBe(0)
+  expect(seen.started.map(s => s.model)).toEqual(['haiku', undefined])
+})
+
+test("an offer's card shows no question, and the brief sent once the person clicks it is asked about", async ($, on) => {
+  const seen = engine(on, { model: 'claude-opus-5-5', rating: 'moderate', answer: 'Start it on sonnet' })
+
+  // The offer's first call carries only a title; the brief follows with the proposal's id after the person picks New session.
+  await $.tool.call({ tool: START_SESSION, initiation: 'offer', title: 'Task' })
+  expect(seen.asked.length).toBe(0)
+  await $.tool.call({ tool: START_SESSION, proposal_id: 'task_1', prompt: 'Add a settings page', background: 'Why it matters.' })
+  expect(seen.asked.length).toBe(1)
+  expect(seen.started[1]?.model).toBe('sonnet')
+})
+
+test('a dismissed start question starts the session unchanged', async ($, on) => {
+  const seen = engine(on, { model: 'claude-opus-5-5', rating: 'moderate' })
+
+  await start($)
+  expect(seen.asked.length).toBe(1)
+  expect(seen.started.length).toBe(1)
+  expect(seen.started[0]?.model).toBeUndefined()
 })
 
 test('the terminal is not offered a new session', async ($, on) => {

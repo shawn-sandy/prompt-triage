@@ -2,12 +2,14 @@ import type { EngineInterface, ModelEffort, PromptFilled, PromptSubmitInput, Reg
 import { type Count, countSent, duration, endCount, isSent, seedCount } from './lib/count.ts'
 import { amend, decisions, log, record } from './lib/decision-log.ts'
 import {
+  ALIASES,
   chosen,
   COUNT,
   HANDOFF,
   keep,
   LOW_EFFORT,
   NEW_SESSION,
+  pickedModel,
   RANK,
   rank,
   type Rating,
@@ -793,6 +795,31 @@ export const register: Register = (on, options) => {
     if (!up || !builtIn || e.subagentType !== 'Explore' || e.model !== undefined || e.resume || e.isTeammate) return next(e)
     return next({ ...e, model: 'haiku' })
   }).catch(($, e, next) => next(e))
+
+  // A session Claude starts opens on a prompt Claude wrote, with no one there to answer the first-prompt picker, so the model is asked
+  // here, where the person is. start_session takes only the same model or a cheaper one, so only those are offered. Not asked when the
+  // call names its model, forks this conversation (no model then), runs in the cloud (model ignored), or carries no brief: an offer's card, or a
+  // proposal started as proposed. An offer's brief comes with its proposal_id once the person picks New session, so that call is asked.
+  on('tool.call', { tool: 'mcp__ccd_session__start_session' }, async ($, e, next) => {
+    const brief = typeof e.prompt === 'string' ? e.prompt : ''
+    if (!brief.trim() || e.model !== undefined || e.context === 'fork' || e.target === 'cloud') return next(e)
+    const current = await $.session.model()
+    const have = rank(current)
+    const cheaper = have === undefined ? [] : ALIASES.filter(alias => RANK[alias]! < have).reverse()
+    if (!cheaper.length) return next(e)
+    const rated = await rate($, brief).catch(() => undefined)
+    const suggested: string | undefined = rated && SUGGEST[rated.rating]
+    const label = (alias: string) => `Start it on ${alias}`
+    const first = suggested !== undefined && cheaper.includes(suggested as (typeof cheaper)[number]) ? [suggested] : []
+    const options = [...first.map(label), keep(current), ...cheaper.filter(alias => alias !== suggested).map(label)]
+    const why = rated ? `Its brief is rated ${rated.rating}: ${SIZE[rated.rating]}. ` : ''
+    const answer = await $.ui
+      .ask(`Claude is starting a new session. ${why}It would run on ${current}. Which model?`, { header: 'New session', options })
+      .catch(() => undefined)
+    const picked = cheaper.find(alias => answer === label(alias)) ?? cheaper.find(alias => alias === pickedModel(answer))
+    // Not logged: the decision log tallies this session's own model, and /triage-stats would count the new session's as a switch here.
+    return next(picked ? { ...e, model: picked } : e)
+  })
 
   // The person's own /model wins from then on.
   on('command.run', { command: 'model' }, ($, e, next) => {
