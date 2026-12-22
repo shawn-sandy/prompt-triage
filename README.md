@@ -454,7 +454,8 @@ prompt, the one-line restatement, so the dialog never waits on a second call.
 A `simple` prompt gets the label only. Each **Refine prompt**,
 `/refine-prompt` or band **Refine** adds one `haiku` request, and a second when
 you answer its questions. A `start_session` call with a brief and no `model` adds one
-`haiku` request for the brief. The band makes no request while you type. `/triage-stats` makes no model
+`haiku` request for the brief, unless it forks this conversation, starts in the cloud, or the
+current model has no cheaper one to offer (it is `haiku`, or a name the mod cannot rank). The band makes no request while you type. `/triage-stats` makes no model
 request at all.
 
 The `haiku` alias is not always Haiku 5.5. Per
@@ -549,7 +550,8 @@ the one-line restatement. When you choose
 through `$.model.complete` for the review, and sent again with your answers
 when you answer its questions. When Claude starts a new session with `start_session`, the
 brief it wrote is sent to `haiku` through `$.model.complete` to rate it, once for each such
-call with a brief and no `model`. The path check reads only whether
+call with a brief and no `model`. A fork, a cloud start, or a session whose model has no cheaper
+one to offer (`haiku`, or a name the mod cannot rank) sends nothing. The path check reads only whether
 files exist, not their contents. The mod does not persist prompt data, the
 model override or the effort minimum; they are held in memory for the session.
 Two things are saved in the mod's store across sessions: the band's Goal,
