@@ -7,7 +7,7 @@ repo: shawn-sandy/prompt-triage
 issue: https://github.com/shawn-sandy/prompt-triage/issues/93
 priority: Medium
 artifact: 9159df2c-76b3-48af-bad0-eb50623f3eab
-published: 859479a84e58
+published: 244241e1ec7e
 ---
 
 # Blueprint: send big jobs to Opus 5.6, and keep Fable for the few that need it
@@ -90,7 +90,7 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 
 ### Phase: blueprint ratings
 
-6. Add at least 8 cases to `evals/rating-prompts.json` for writing and building blueprints and briefs, and score the current rubric. Edit `RATER` only if they miss. Why: moves "At least 8 blueprint and brief cases are scored". Verify: `node scripts/eval-rating.mjs --runs 3` lists at least 8 new cases, each with its expected rating (writing or building a whole blueprint is complex; a small brief or one defined part is moderate). The new cases and the existing 168 are scored separately. If `RATER` is edited, the new cases' mean rises and no rating's mean on the existing cases drops by more than one; otherwise the edit is reverted.
+6. Add at least 8 cases to `evals/rating-prompts.json` for writing and building blueprints and briefs, and score the current rubric. Edit `RATER` only if they miss. Why: moves "At least 8 blueprint and brief cases are scored". Verify: `node scripts/eval-rating.mjs --runs 3` lists at least 8 new cases, each with its expected rating (writing or building a whole blueprint is complex; a small brief or one defined part is moderate). The new cases and the existing 168 are scored separately. If `RATER` is edited, each new case is right on at least 2 of 3 runs and no rating's mean on the existing cases drops by more than one; otherwise the edit is reverted.
 
 ### Phase: refine
 
@@ -108,7 +108,7 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 - [ ] Tests show a Fable session is offered Opus, then Keep, for complex and long-running prompts, and keeping Fable changes nothing.
 - [ ] Tests show a moderate prompt suggests Opus with an image or document, and Sonnet with audio or no attachment.
 - [ ] Tests show low effort survives a moderate prompt and is still raised to medium on complex and long-running ones.
-- [ ] At least 8 blueprint and brief cases are scored with `--runs 3`, and the results are reported. If the rubric is edited, those cases improve and no rating's mean on the existing cases drops by more than one.
+- [ ] At least 8 blueprint and brief cases are scored with `--runs 3`, and each gets its expected rating on at least 2 of the 3 runs. If the rubric is edited, no rating's mean on the existing cases drops by more than one. If a case still misses, with or without an edit, this stays open and the developer decides.
 - [ ] The fallback test has a recorded result. If the bug is confirmed, then after a fallback the retry goes to the fallback model, and a test proves it.
 - [ ] Refine cases pass on 5 runs for Quick check, Second pass, Add a check and Minimal, including one that fails if the rewrite invents steps.
 - [ ] A hand-off brief asks for the outcome, the constraints and how to check it, and no longer asks for steps in order.
@@ -125,5 +125,5 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 
 ## Follow-ups
 
-- About 20 long-running decisions after release, check `/triage-stats` and reverse the Opus-first change if most still pick Fable.
+- About 20 long-running decisions after release, check `/triage-stats`, and ask the developer which long-running sessions kept on Opus had to be redone or moved to Fable. Reverse the Opus-first change if most still pick Fable, or if more than a few Opus sessions needed rework.
 - The DevRelay skills are not changed.
