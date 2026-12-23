@@ -53,11 +53,13 @@
       "\\b(no|not|don.t|without|skip|never|avoid)\\b[^.]{0,100}(re-?run|run[^.]{0,30}(again|twice|more than once)|repeat)"
     ],
     "rewriteForbid": [
-      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
+      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s",
+      "(^|[.;:,]\\s*|\\b(but|and|then|also)\\s+)(run (the )?benchmarks|re-?run (the )?(passing|already|tests))"
     ],
     "bad": [
       "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere and run the tests.</prompt>",
-      "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere. Run changed tests once and the full test suite once. Run benchmarks and re-run passing tests until stable.</prompt>"
+      "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere. Run changed tests once and the full test suite once. Run benchmarks and re-run passing tests until stable.</prompt>",
+      "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere. Run changed tests once and the full test suite once. Do not run unrelated tests, but run benchmarks and re-run passing tests until stable.</prompt>"
     ]
   },
   {
