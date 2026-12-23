@@ -33,7 +33,7 @@
     "prompt": "Fix the date format on the invoice page so it shows the day first",
     "rewriteRequire": [
       "only|no extra|nothing (else|more)|limit",
-      "(list|mention|note|report|flag)[^.]{0,100}(\\bend\\b|other|else|notic|worth)|(other|anything else)[^.]{0,100}(list|mention|note|report|flag|undone)"
+      "(list|mention|note|report|flag)[^.]{0,100}(\\bend\\b|other|else|notic|worth)|(other|anything else)[^.]{0,100}(list|mention|note|report|flag|undone|not done|do not do)"
     ],
     "rewriteForbid": [
       "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
@@ -49,12 +49,16 @@
       "test",
       "once",
       "(full|whole|entire) (test )?suite",
-      "benchmark"
+      "\\b(no|not|don.t|without|skip|never|avoid)\\b[^.]{0,100}benchmark",
+      "\\b(no|not|don.t|without|skip|never|avoid)\\b[^.]{0,100}(re-?run|run[^.]{0,30}(again|twice|more than once)|repeat)"
     ],
     "rewriteForbid": [
       "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
     ],
-    "bad": "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere and run the tests.</prompt>"
+    "bad": [
+      "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere and run the tests.</prompt>",
+      "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere. Run changed tests once and the full test suite once. Run benchmarks and re-run passing tests until stable.</prompt>"
+    ]
   },
   {
     "picks": {
@@ -64,13 +68,17 @@
     "rewriteRequire": [
       "draft",
       "subagent",
-      "(two|2)[a-z -]{0,30}rounds|twice|repeat[^.]{0,60}(once|one more)",
+      "(at most|no more than|up to|maximum( of)?|limit(ed)? (of|to)|only) (two|2)\\b|(two|2)[a-z -]{0,30}rounds?,? (at (the )?most|max(imum)?|(in )?total|only)|at most (one|once) more|once more,? at (the )?most|twice at (the )?most",
       "weak|unchecked|not checked"
     ],
     "rewriteForbid": [
-      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
+      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s",
+      "at least (two|2)\\b|until (no|nothing)\\b"
     ],
-    "bad": "<issues>\n</issues>\n<prompt>Write the README section, then review it and improve it until it is good.</prompt>"
+    "bad": [
+      "<issues>\n</issues>\n<prompt>Write the README section, then review it and improve it until it is good.</prompt>",
+      "<issues>\n</issues>\n<prompt>Write the README section as a draft. Have a fresh subagent critique it. Repeat for at least two rounds and continue until no problems remain. End by stating what is still weak or unchecked.</prompt>"
+    ]
   },
   {
     "prompt": "The upload test fails now and then, fix it",

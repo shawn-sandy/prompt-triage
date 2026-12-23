@@ -11,7 +11,7 @@
  * A case passes a run when no question's first line and no issue line matches its `forbid` pattern, and, if it has a
  * `require` pattern, at least one such line matches it. The rewrite must match every `rewriteRequire` pattern and no
  * `rewriteForbid` one. A case's `picks` are the band picks to review with; the rest stay at their defaults. A case's `bad`
- * is a reply the checker must fail, checked before any model call.
+ * is a reply, or a list of them, the checker must fail, checked before any model call.
  * Imports reviewer() from the mod, so it scores the exact text sent.
  * A call that fails, or whose reply has no review, stops the script: a broken harness must not report results.
  * ponytail: the patterns name questions seen in past runs, so a new phrasing of the same mistake slips past; add its pattern to the case.
@@ -80,14 +80,15 @@ function problems(reply, { forbid, require, rewriteRequire = [], rewriteForbid =
 }
 
 // The checker is checked first: a known-bad reply that passes it would make every score below meaningless.
-for (const c of cases.filter(c => c.bad)) {
-  if (!problems(c.bad, c).length) {
+const bads = cases.flatMap(c => [c.bad ?? []].flat().map(bad => [bad, c]))
+for (const [bad, c] of bads) {
+  if (!problems(bad, c).length) {
     console.error(`the checker passed a known-bad reply for: ${c.prompt.slice(0, 70)}`)
     process.exit(1)
   }
 }
 if (process.argv.includes('--self-check')) {
-  console.log(`checker fails all ${cases.filter(c => c.bad).length} known-bad replies`)
+  console.log(`checker fails all ${bads.length} known-bad replies`)
   process.exit(0)
 }
 
