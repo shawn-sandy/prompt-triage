@@ -110,6 +110,14 @@ the method.
 **Check:** `evals/refine-prompts.json` has only 3 cases, too few to judge this. Add cases for each new
 pick, plus one that fails if the rewrite invents steps.
 
+**Baseline, 2026-12-23, today's wording, `node scripts/eval-refine.mjs --runs 5`:** the 3 existing cases 5 of 5;
+Add a check 5 of 5; Minimal 0 of 5 (no rewrite lists other work); invented steps 5 of 5; Quick check and Second
+pass 0 of 5, since neither pick existed.
+
+**After the new wording:** all 8 cases 5 of 5. Three of the checker's patterns were widened on the way, for
+rewrites that asked for the right thing in other words. One rewrite for Second pass came back as numbered
+steps, so that pick now asks for plain sentences.
+
 ### 4. Respect a hand-set `low` effort on `moderate`
 
 **Today:** `FLOOR` raises `moderate`, `complex` and `long-running` to at least `medium`.
@@ -131,6 +139,20 @@ retry back to the model that was just blocked.
 This comes from reading the code and has not been reproduced. The blueprint tests it first: log the incoming
 model on each step during a simulated fallback. If it is confirmed, stop overriding once the
 incoming model is a fallback, and clear the status line.
+
+**Result, 2026-12-23: confirmed on Claude Code 2.1.357, and fixed.** A stand-in server on this computer refused
+requests with `stop_reason: "refusal"` and category `cyber`, under a dummy key, with the mod loaded in `claude -p`
+on a Sonnet 5.6 session. A copy of the mod logged each request and answered the dialog itself, since `-p` has
+none. Claude Code first retried once on the same model, then switched.
+
+| Run | Incoming model on the retry | Model sent | Outcome |
+| --- | --- | --- | --- |
+| Keep the session model | `claude-sonnet-5` | `claude-sonnet-5` | Answered |
+| Switched to Opus, before the fix | `claude-opus-4-8` | `opus` (Opus 5.6) | Refused again; the turn ended in an error |
+| Switched to Opus, after the fix | `claude-opus-4-8` | `claude-opus-4-8` | Answered |
+
+`classic.PostModelSwitch` did not fire for this fallback, so the mod ends its override when a main-loop request
+comes in on another model than its turn's first one did.
 
 ### 6. Update facts from the 5.5 generation
 
@@ -164,6 +186,13 @@ or Opus has already fallen short at higher effort. Length alone does not count. 
 **Change:** first add eval cases for writing and building briefs and blueprints, and score the current
 rubric on them. Change the rubric only if they miss, and keep the change only if no rating's three-run
 mean drops by more than one case.
+
+**Result, 2026-12-23: rubric unchanged, one case still misses.** `node scripts/eval-rating.mjs --runs 3` on the
+8 new cases: moderate 4 of 4 on every run; 3 of the 4 complex cases right on at least 2 runs. "Implement every
+phase of docs/plans/add-offline-sync-blueprint.md, ticking each step as its check passes" rated long-running on
+all 3. Two wordings were tried and reverted. One moved existing moderate cases from a mean of 42 to 36.3 of 44.
+The other moved existing long-running cases from 40 to 37.7 of 40 and rated a one-step build complex.
+Complex and long-running both suggest Opus now, so the miss changes only whether Fable is offered second.
 
 ## What stays the same
 

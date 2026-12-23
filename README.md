@@ -20,35 +20,41 @@ desktop app it can also hand a complex or long-running task to a new session.
    - `long-running`: a large job meant to run on its own for hours, such as a
      codebase-wide migration or a port to another framework.
 2. Each rating suggests a model: simple to `haiku`, moderate to `sonnet`,
-   complex to `opus`, long-running to `fable`. When the suggestion differs
-   from the model you are on, a dialog says the rating and what it would
-   take, names the model you are on, and asks how to run it, for example
-   `Rated moderate: a sonnet-sized task. You are on claude-opus-5-5. Run it
-   how?` with **Switch to sonnet**, **Keep claude-opus-5-5** and **Refine
-   prompt**. Under "Other" you can type a model name, such as `use sonnet`
-   or `use fable`.
+   complex and long-running to `opus`. A `moderate` prompt with an image or a
+   document attached is suggested `opus` instead, and the dialog says why; the
+   mod reads only the attachment's type. When the suggestion differs from the
+   model you are on, a dialog says the rating and what it would take, names the
+   model you are on, and asks how to run it, for example `Rated moderate: a
+   sonnet-sized task. You are on claude-opus-5-6. Run it how?` with **Switch to
+   sonnet**, **Keep claude-opus-5-6** and **Refine prompt**. Under "Other" you
+   can type a model name, such as `use sonnet` or `use fable`.
 
-   The opus switch is labeled **Switch to opus (medium effort or higher)**, and a
-   `complex` rating's dialog says opus at medium effort is the recommended
-   default for it, per Anthropic's guidance to start most work on Opus 5.5 at
-   its default `medium` effort. The label is cosmetic: the log still records
-   it as `Switch to opus`.
+   The opus switch is labeled **Switch to opus (medium effort or higher)**
+   (plain **Switch to opus** when an attachment is the reason, since a
+   `moderate` prompt has no effort minimum), and a `complex` rating's dialog
+   says opus at medium effort is the recommended default for it, per
+   Anthropic's
+   [models overview](https://platform.claude.com/docs/en/models/overview):
+   start with Opus 5.6 for most workloads, and its default effort is `medium`.
+   The label is cosmetic: the log still records it as `Switch to opus`.
 
-   A `long-running` rating also offers **Switch to opus (medium effort or higher)** under the `fable`
-   suggestion, whenever opus is itself a step up from your current model.
-   `fable` is the one suggestion two tiers above the next rating's, and the
-   rating eval's misses over-rate `complex` prompts as `long-running` (see
-   [Evaluating the rating](#evaluating-the-rating)), so the tier below is one
-   click away rather than something to type under "Other". No other rating
-   offers a step down.
+   A `long-running` rating also offers **Switch to fable**, second, whenever
+   fable is a step up from your current model; on `opus` the first option keeps
+   your model and fable is the second. When a `complex` or `long-running` dialog
+   has fable among its choices, including keeping it, it says when fable is worth
+   its price: `Fable is
+   worth it only for more than a day unattended, one lead managing many agents,
+   or a job opus already fell short on at higher effort.` A `complex` or
+   `long-running` prompt on a model above opus, such as Fable, is offered opus
+   first and keeping your model second. No other rating offers a second model.
 
    When the suggestion ranks two or more tiers above your current model, the
    question also says so, for example `Opus is two tiers above your current
-   model.` (`three` for a `long-running` prompt on Haiku). The tiers are
-   haiku, sonnet, opus, then fable (Mythos ranks with Fable). The wording is a
-   count of tiers, never a price or dollar amount, since prices change and the
-   mod would then state a wrong number. A one-tier step, or a model the mod
-   cannot rank such as `Default (recommended)`, gets no such sentence.
+   model.` for a `complex` prompt on Haiku. The tiers are haiku, sonnet, opus,
+   then fable (Mythos ranks with Fable). The wording is a count of tiers, never
+   a price or dollar amount, since prices change and the mod would then state a
+   wrong number. A one-tier step, or a model the mod cannot rank such as
+   `Default (recommended)`, gets no such sentence.
 3. For a `simple` prompt the dialog's first option is **Keep model, effort
    low**: it keeps your model and runs the main conversation at effort `low`,
    since lowering effort is often a better lever than switching models. The
@@ -59,7 +65,8 @@ desktop app it can also hand a complex or long-running task to a new session.
    **Open in a new session**. Choosing it adds context containing an instruction asking Claude to
    start a fresh session with `start_session` instead of doing the task in
    this one, with the prompt as its brief plus a short written plan of the
-   task, so the new session starts from the plan rather than from nothing. The
+   task (the files involved, the constraints, what done looks like and how to
+   check it), so the new session starts informed and does not redo the reading. The
    mod cannot start the session itself, so it depends on Claude following that
    instruction. Claude proposes the session as a card you start with one
    click: the instruction reaches Claude as hook context rather than your own
@@ -77,7 +84,9 @@ desktop app it can also hand a complex or long-running task to a new session.
    session and a toast says why. The terminal draws no Run in picker.
 
 5. Whenever the dialog is shown, it also offers **Refine prompt** (see
-   below). Neither it nor **Keep model, effort low** adds a dialog where none
+   below), unless it already has four options, the most it can hold, as for a
+   `long-running` prompt on Haiku or Sonnet in the desktop app; the band's
+   **Refine** and `/refine-prompt` still work there. Neither it nor **Keep model, effort low** adds a dialog where none
    would be shown.
 6. When the dialog is shown for a `moderate`, `complex` or `long-running`
    prompt, it opens
@@ -92,8 +101,8 @@ desktop app it can also hand a complex or long-running task to a new session.
    the new session. Dismissing the dialog, or a failed rating (an error, a
    timeout after 10 seconds, or a reply that names no single rating), sends
    the prompt unchanged.
-8. Each rating also sets a minimum effort: none for simple, `medium` for
-   moderate, complex and long-running. See [Effort](#effort).
+8. A `complex` or `long-running` rating also sets a minimum effort of
+   `medium`. See [Effort](#effort).
 9. Every decision is written to a log in the mod's store, along with its UTC
    date, what the session cost, how many prompts you sent after it, how full its context
    got and the effort it ran at, and `/triage-stats` prints the tally. See
@@ -117,7 +126,7 @@ model.
 A subagent's requests on the session model's family move with the session,
 whether it inherits the session's model or is pinned to that family. Subagents
 on any other model keep it, with one exception: after a switch
-up to `opus` or `fable`, the built-in Explore subagent runs on `haiku` when
+to `opus` or `fable`, the built-in Explore subagent runs on `haiku` when
 the request that starts it names no model of its own. Exploration is read-only
 and cheap to check, and would otherwise run at the pricier model's rate. A
 resumed run, a teammate, a subagent of another type and an Explore agent that
@@ -128,23 +137,27 @@ line shows `running <name>, not <session model>`, followed by
 `/model` still show the session's own setting, which is why the text names
 both. Running `/model` yourself ends the override. So does `/clear`, since
 its next prompt is rated as a new first prompt; `/resume` and `/branch` keep it.
+The model override also ends when the model changes in the middle of a turn, as
+when Claude Code's safety fallback retries a refused request on another model:
+that model is sent, not the one you picked. A later turn that starts on another
+model, such as a command that names its own, keeps your pick.
 
 ## Effort
 
-After the first prompt is rated `moderate`, `complex` or `long-running`, any
-main-loop request whose effort is below the minimum, `medium` for all three, is
-sent at the minimum instead. Effort that is already at or above it is left
+After the first prompt is rated `complex` or `long-running`, any main-loop
+request whose effort is below the minimum, `medium`, is sent at the minimum
+instead. A `simple` or `moderate` rating leaves your effort as it is. Effort that is already at or above it is left
 alone. The dialog does not mention the minimum, since no model's default effort
 is below it. The minimum applies whichever model you choose, and also when no
 dialog is shown.
 
-The minimums guard against an effort lowered by hand. Opus 5.5 defaults to
+The minimum guards against an effort lowered by hand. Opus 5.6 defaults to
 `medium`, and Claude Code runs Fable 5.2 at `medium` by default, per
 [Which Claude model should you build with?](https://claude.dev/blog/which-claude-model-should-you-build-with/),
 which also notes that Claude Code's defaults can differ from the API's and that
 `/effort status` shows yours. At those defaults the `medium` minimum changes
 nothing; it acts only after you set `low`. The Claude API's own defaults are
-`high` on Fable 5.2 and Sonnet 5.5 and `medium` on Opus 5.5 and Haiku 5.5, per
+`high` on Fable 5.2 and `medium` on Opus 5.6, Sonnet 5.6 and Haiku 5.5, per
 Anthropic's
 [models overview](https://platform.claude.com/docs/en/about-claude/models/overview),
 so a minimum of `high` would have raised effort on a default Fable session and
@@ -314,14 +327,16 @@ so with no picks the review is the same as **Refine prompt** and
 | Picker | Pick | What the review does |
 | --- | --- | --- |
 | Goal | Auto (default) | Flags a missing done-condition, as the review always has. |
-| Goal | Add a check | Ends the rewrite with what done looks like and a check Claude can run, and asks for the command and its output as evidence. |
+| Goal | Add a check | States the outcome wanted and how it will be judged, leaving the method open unless you gave one, then ends with a check Claude can run and asks for the command and its output as evidence. |
+| Goal | Quick check | Asks for the tests for what changed once and the full suite once at the end, with no benchmarks and no re-running tests that already pass. |
+| Goal | Second pass | Asks for the first result to be treated as a draft, critiqued by a fresh subagent and its worst problems fixed, two rounds at most, ending with what is still weak or unchecked. |
 | Goal | Off | Skips the goal and done-criteria checks. |
 | Workflow | As written (default) | Adds no workflow. |
 | Workflow | Plan first | Asks Claude to read the code and propose a plan, with no edits until you approve. |
 | Workflow | Interview me | Rewrites the prompt as a request to interview you until Claude could write the spec, then write it to `SPEC.md`. |
 | Workflow | Test first | For a bug: describe the symptom, write a failing test that reproduces it, then fix it. |
 | Scope | As written (default) | No change. |
-| Scope | Minimal | Limits the change to what was asked: no extra files, abstractions or refactors. |
+| Scope | Minimal | Limits the change to what was asked: no extra files, abstractions or refactors. Other work worth doing is listed at the end and left undone. |
 | Scope | Ambitious | Adds "be ambitious:" and the fuller version you want, asking which extras rather than inventing them. |
 
 Your picks are saved in the mod's store and come back next session.
@@ -409,8 +424,8 @@ it never makes the `prompt.submit` call, and it runs no other command.
 | `ui.render` (`AbovePrompt` only) | Each draw of the band above the prompt input, unless a survey holds the band. | Draws the bordered Triage section: the refine controls (Goal, Workflow and Scope pickers and **Refine**, or the result row after a refine) when the draft meets the `band` setting, after the first prompt the status row (cost, prompts, tokens in context and **Manage context**, which runs `/clear` or `/compact` when you pick one in its dialog), and in the desktop app the **Run in** picker. The section sits above whatever else draws the band. **Refine** puts its rewrite in the prompt box and **Restore original** puts the draft back; nothing else changes until you send. |
 | `prompt.edit`, `prompt.change` | Each change to the prompt box. | Change nothing. Redraw the band when the draft starts or stops meeting the `band` setting. |
 | `prompt.submit` | On any prompt you send (typed, including over a running turn, or through Remote Control) that is not a slash command or a meta prompt while **Run in** is set to **New session**; otherwise only on the first prompt of a fresh session or of the conversation after a `/clear`, when no turn is running. Every other submission passes through untouched. | Adds the new-session instruction to the prompt's context when **Run in** is set to **New session** (then resets the picker) or when you choose **Open in a new session**. When you choose **Refine prompt**, holds the prompt back, asks up to three clarifying questions, and puts the rewrite in the prompt box; the prompt text is otherwise never changed. Appends the decision to the log in the store. Counts each prompt that enters toward the status row's prompt count and the first-prompt check, and redraws the band so the row shows it at once; a slash command, a meta prompt, a dropped prompt and a delivery you did not send (a task notification, a scheduled prompt, another session's or a plugin's own message) are not counted. If the hook fails, the prompt is sent unchanged and still counted. |
-| `turn.step` | Each model request while an override, an effort minimum or a lowered effort is set. | Sets the request's model to the one you picked, raises its effort to the minimum when it is lower, or sets it to `low` after **Keep model, effort low**. Subagent requests are left alone. Remembers the effort the request ran at, for the decision log. |
-| `agent.spawn` | Each subagent about to start. | After a switch up to `opus` or `fable`, sets the built-in Explore subagent's model to `haiku` when its request names none. A resumed run, a teammate, another agent type and an Explore agent from a plugin or from you pass through untouched. |
+| `turn.step` | Each model request while an override, an effort minimum or a lowered effort is set. | Sets the request's model to the one you picked, raises its effort to the minimum when it is lower, or sets it to `low` after **Keep model, effort low**. Subagent requests are left alone. A request naming a different model than its turn's first one did ends the model override. Remembers the effort the request ran at, for the decision log. |
+| `agent.spawn` | Each subagent about to start. | After a switch to `opus` or `fable`, sets the built-in Explore subagent's model to `haiku` when its request names none. A resumed run, a teammate, another agent type and an Explore agent from a plugin or from you pass through untouched. |
 | `tool.call` (`start_session` only) | Claude starting a new session in the desktop app with a brief and no `model`, not a fork or a cloud start. | Rates the brief and asks which model the new session runs on: the current one or a cheaper one, since `start_session` takes no stronger model. Sets the call's `model` to your pick; a dismissed question, or a failed ask, starts the session unchanged. Not logged. |
 | `turn.complete` | The end of each main-loop turn. Subagent turns pass through untouched. | Changes nothing in the turn. Redraws the band so the status row shows the prompt a send added even when the cost and context did not move. After a rated first prompt, reads the session's cost, context percent and effort, and works out the prompts sent since the decision, and, for each that changed, sets it on this session's entry in the decision log. If the hook fails, the turn ends unchanged. |
 | `session.end` | The session ends, or `/clear`, `/resume` or `/branch` runs. | Lets the session end as it would. Redraws the band so the status row drops the ended conversation's figures. Stops recording onto the ended session's entry. After `/clear` sets the prompt count to zero, marks the next prompt to be rated as a first prompt, ends the model override, the effort minimum and a spent **Refine prompt** offer, clears their status line, and closes a band Refine's result row; after `/resume` or `/branch` reads the count afresh from the new conversation. |
@@ -477,16 +492,15 @@ scores were measured through the Anthropic API and are not a measure of Haiku 4.
   a no-word (no, not, don't, never, avoid, without), such as
   `no, don't use haiku`. That also means `no, use opus` switches nothing; use
   `/model` then.
-- A `complex` prompt on a model above opus, such as Fable or Mythos, is not
-  offered a switch to opus, and a `long-running` prompt on Fable or Mythos is
-  not offered a switch to fable. A model name the mod does not recognize, such
-  as `Default (recommended)`, counts as strong enough for both, so it is never
-  offered a step down. `simple` and `moderate` prompts are still offered the
-  cheaper model.
-- The `long-running` step down to opus is skipped when opus is not a step up
-  from your current model, so a `long-running` prompt already on opus is
-  offered `fable` or nothing else, and one on Fable, Mythos or an unrecognized
-  name is offered neither.
+- A model name the mod does not recognize, such as `Default (recommended)`,
+  counts as strong enough for a `complex` or `long-running` prompt, so it is
+  offered neither opus nor fable. `simple` and `moderate` prompts are still
+  offered the suggested model.
+- The mod cannot tell why the model changed within a turn, so any such change,
+  such as `opusplan` leaving plan mode mid-turn, ends the override as a safety
+  fallback does. A `-p` run of Claude Code 2.1.357 showed
+  the fallback retry going out on the fallback's model; the `PostModelSwitch`
+  event did not fire for it, so the mod compares the model each request names.
 - The override and the effort minimum live in the mod's memory. If the mod
   reloads, the session goes back to its own model and effort. The decision
   log is in the store and survives.
@@ -583,8 +597,8 @@ not run the typecheck.
 
 ### Evaluating the rating
 
-`evals/rating-prompts.json` holds 168 realistic first prompts, 40 each for `simple` and
-`long-running` and 44 each for `moderate` and `complex`, each labeled with the rating it should get. `scripts/eval-rating.mjs` imports
+`evals/rating-prompts.json` holds 176 realistic first prompts, 40 each for `simple` and
+`long-running` and 48 each for `moderate` and `complex`, each labeled with the rating it should get. `scripts/eval-rating.mjs` imports
 the rubric (`RATER`) and the reply parser (`parseRating`) from
 `hooks/register.ts`, rates each prompt through `claude -p` at `haiku` and
 effort `low`, and prints per-rating accuracy with a Wilson 95% confidence
@@ -615,13 +629,15 @@ node scripts/eval-rating.mjs --runs 3
 | --- | --- |
 | `hooks/register.ts` | The mod's entry point: the fifteen hooks and the `/refine-prompt` and `/triage-stats` commands, over the state they share. |
 | `hooks/lib/models.ts` | Ratings, model tiers, dialog labels, the decision types and the answer parsing (`chosen`, `pickedModel`). |
-| `hooks/lib/override.ts` | The main-loop model and effort override: `decide`, `dropModel`, `endOverride`, `retarget`. |
+| `hooks/lib/override.ts` | The main-loop model and effort override: `decide`, `dropModel`, `endOverride`, `retarget`, `yieldToFallback`. |
 | `hooks/lib/stats.ts` | The `/triage-stats` tally (`tally`, `isoDate`). |
 | `hooks/lib/decision-log.ts` | Reading and writing the decision log in the store (`decisions`, `log`, `record`, `amend`). |
 | `hooks/lib/count.ts` | The count of prompts sent and the active time shown on the status row. |
 | `hooks/lib/pickers.ts` | The band's pickers, `REVIEWER` and the reviewer prompt built from them. |
 | `hooks/register.test.ts` | Tests for the hooks, run with `claude plugin test .`. |
 | `evals/rating-prompts.json` | Labeled first prompts for scoring the rating. |
+| `evals/refine-prompts.json` | Prompts and checks for the refine reviewer, with a known-bad reply for each new check. |
+| `scripts/eval-refine.mjs` | Scores the reviewer against them, `--runs N`; `--self-check` checks the checks without a model call. |
 | `scripts/eval-rating.mjs` | Scores the rating rubric, or `--baseline`, against `evals/rating-prompts.json`, once or averaged over `--runs N`. |
 | `hooks/hooks.json` | Points Claude Code at the mod: `{ "modules": ["./register.ts"] }`. |
 | `.claude-plugin/plugin.json` | The plugin manifest: name, `version`, description, icon. |

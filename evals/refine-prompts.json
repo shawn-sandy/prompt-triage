@@ -10,5 +10,73 @@
   {
     "prompt": "Make the app faster",
     "require": "faster|slow|speed|measure|target|goal|latency|performance"
+  },
+  {
+    "picks": {
+      "goal": "check"
+    },
+    "prompt": "Add retry with backoff to the upload client in src/upload.ts; it is done when the upload tests pass",
+    "rewriteRequire": [
+      "pass|done|success",
+      "test",
+      "output|evidence"
+    ],
+    "rewriteForbid": [
+      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
+    ],
+    "bad": "<issues>\n</issues>\n<prompt>Fix the flaky upload test.\n1. Open the test file.\n2. Add a retry.\n3. Run it.</prompt>"
+  },
+  {
+    "picks": {
+      "scope": "minimal"
+    },
+    "prompt": "Fix the date format on the invoice page so it shows the day first",
+    "rewriteRequire": [
+      "only|no extra|nothing (else|more)|limit",
+      "(list|mention|note|report|flag)[^.]{0,100}(\\bend\\b|other|else|notic|worth)|(other|anything else)[^.]{0,100}(list|mention|note|report|flag|undone)"
+    ],
+    "rewriteForbid": [
+      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
+    ],
+    "bad": "<issues>\n</issues>\n<prompt>Fix the date format in the invoice list on the frontend. Change only what was asked.</prompt>"
+  },
+  {
+    "picks": {
+      "goal": "quick"
+    },
+    "prompt": "Rename the sendMail helper to sendEmail everywhere it is used",
+    "rewriteRequire": [
+      "test",
+      "once",
+      "(full|whole|entire) (test )?suite",
+      "benchmark"
+    ],
+    "rewriteForbid": [
+      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
+    ],
+    "bad": "<issues>\n</issues>\n<prompt>Rename sendMail to sendEmail everywhere and run the tests.</prompt>"
+  },
+  {
+    "picks": {
+      "goal": "second"
+    },
+    "prompt": "Write the README section that explains how to configure the upload client",
+    "rewriteRequire": [
+      "draft",
+      "subagent",
+      "(two|2)[a-z -]{0,30}rounds|twice|repeat[^.]{0,60}(once|one more)",
+      "weak|unchecked|not checked"
+    ],
+    "rewriteForbid": [
+      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
+    ],
+    "bad": "<issues>\n</issues>\n<prompt>Write the README section, then review it and improve it until it is good.</prompt>"
+  },
+  {
+    "prompt": "The upload test fails now and then, fix it",
+    "rewriteForbid": [
+      "(^|\\n)\\s*(\\d+[.)]|step \\d)\\s"
+    ],
+    "bad": "<issues>\n</issues>\n<prompt>Fix the flaky upload test.\n1. Open the test file.\n2. Add a retry.\n3. Run it.</prompt>"
   }
 ]

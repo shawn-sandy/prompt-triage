@@ -1,5 +1,6 @@
 ---
-status: approved
+status: in-progress
+branch: claude/opus-5-6-tuning-blueprint-0febd4
 type: feature
 created: 2026-12-23
 updated: 2026-12-23
@@ -7,7 +8,7 @@ repo: shawn-sandy/prompt-triage
 issue: https://github.com/shawn-sandy/prompt-triage/issues/93
 priority: Medium
 artifact: 9159df2c-76b3-48af-bad0-eb50623f3eab
-published: 244241e1ec7e
+published: c59c8a33fbb1
 ---
 
 # Blueprint: send big jobs to Opus 5.6, and keep Fable for the few that need it
@@ -79,41 +80,41 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 
 ### Phase: routing
 
-1. Make long-running suggest Opus, with Fable as the step up, in `hooks/lib/models.ts` and `hooks/register.ts`, put the Fable trigger in the dialog, and offer Opus to a session already on Fable for complex and long-running prompts. Why: moves "For a long-running prompt, tests show Haiku and Sonnet sessions are offered Opus, then Fable". Verify: tests for Haiku, Sonnet, Opus, Fable and Mythos fail first where behaviour changes, an unknown model is still offered no switch, with and without desktop, then `claude plugin test .` passes, including the new-session picker tests.
-2. Suggest Opus in `hooks/register.ts` when a moderate prompt has an image or document in `e.attachments`, and say why in the dialog. Why: moves "a moderate prompt suggests Opus with an image or document". Verify: tests for image, document, audio and no attachment fail first where behaviour changes, then pass, one of them checks that the dialog names the attachment as the reason, and a simple prompt with an image is unchanged.
-3. Remove the moderate effort minimum from `FLOOR` in `hooks/lib/models.ts`. Why: moves "low effort survives a moderate prompt". Verify: a test shows a low-effort request stays low on moderate, and is raised to medium on complex and long-running.
+1. [x] Make long-running suggest Opus, with Fable as the step up, in `hooks/lib/models.ts` and `hooks/register.ts`, put the Fable trigger in the dialog, and offer Opus to a session already on Fable for complex and long-running prompts. Why: moves "For a long-running prompt, tests show Haiku and Sonnet sessions are offered Opus, then Fable". Verify: tests for Haiku, Sonnet, Opus, Fable and Mythos fail first where behaviour changes, an unknown model is still offered no switch, with and without desktop, then `claude plugin test .` passes, including the new-session picker tests.
+2. [x] Suggest Opus in `hooks/register.ts` when a moderate prompt has an image or document in `e.attachments`, and say why in the dialog. Why: moves "a moderate prompt suggests Opus with an image or document". Verify: tests for image, document, audio and no attachment fail first where behaviour changes, then pass, one of them checks that the dialog names the attachment as the reason, and a simple prompt with an image is unchanged.
+3. [x] Remove the moderate effort minimum from `FLOOR` in `hooks/lib/models.ts`. Why: moves "low effort survives a moderate prompt". Verify: a test shows a low-effort request stays low on moderate, and is raised to medium on complex and long-running.
 
 ### Phase: safety fallback
 
-4. Reproduce the possible bug with the mod loaded against a local stand-in server that refuses the first request, logging the incoming and sent model for each request. Run it with and without a model switch. Why: moves "The fallback test has a recorded result", since a fix without a reproduction is a guess. Verify: the log shows which model each retry was sent to in both runs, and the result is written in the proposal as confirmed, not a bug, or not reproducible, with the Claude Code version.
-5. If it is confirmed, end the model override in `hooks/lib/override.ts` and `hooks/register.ts` once a fallback model arrives, and clear the status line. If it is not, change no code. Why: moves "After a fallback, the retry goes to the fallback model". Verify: a regression test fails before the fix and passes after it, normal steps after a switch still use the picked model, and the step 4 run now sends the retry to the fallback model.
+4. [x] Reproduce the possible bug with the mod loaded against a local stand-in server that refuses the first request, logging the incoming and sent model for each request. Run it with and without a model switch. Why: moves "The fallback test has a recorded result", since a fix without a reproduction is a guess. Verify: the log shows which model each retry was sent to in both runs, and the result is written in the proposal as confirmed, not a bug, or not reproducible, with the Claude Code version.
+5. [x] If it is confirmed, end the model override in `hooks/lib/override.ts` and `hooks/register.ts` once a fallback model arrives, and clear the status line. If it is not, change no code. Why: moves "After a fallback, the retry goes to the fallback model". Verify: a regression test fails before the fix and passes after it, normal steps after a switch still use the picked model, and the step 4 run now sends the retry to the fallback model.
 
 ### Phase: blueprint ratings
 
-6. Add at least 8 cases to `evals/rating-prompts.json` for writing and building blueprints and briefs, and score the current rubric. Edit `RATER` only if they miss. Why: moves "At least 8 blueprint and brief cases are scored". Verify: `node scripts/eval-rating.mjs --runs 3` lists at least 8 new cases, each with its expected rating (writing or building a whole blueprint is complex; a small brief or one defined part is moderate). The new cases and the existing 168 are scored separately. If `RATER` is edited, each new case is right on at least 2 of 3 runs and no rating's mean on the existing cases drops by more than one; otherwise the edit is reverted.
+6. [x] Add at least 8 cases to `evals/rating-prompts.json` for writing and building blueprints and briefs, and score the current rubric. Edit `RATER` only if they miss. Why: moves "At least 8 blueprint and brief cases are scored". Verify: `node scripts/eval-rating.mjs --runs 3` lists at least 8 new cases, each with its expected rating (writing or building a whole blueprint is complex; a small brief or one defined part is moderate). The new cases and the existing 168 are scored separately. If `RATER` is edited, each new case is right on at least 2 of 3 runs and no rating's mean on the existing cases drops by more than one; otherwise the edit is reverted.
 
 ### Phase: refine
 
-7. Extend `scripts/eval-refine.mjs` to run a case with chosen picks and to check its rewrite, then add cases to `evals/refine-prompts.json` for both new picks, for Add a check, for Minimal, and for invented steps. Why: moves "Refine cases pass", because today's script cannot see any of these changes. Verify: the 3 existing cases still pass, and the Add a check and Minimal cases run against today's wording with their scores recorded. A known-bad rewrite that invents steps, given to the checker directly, fails.
-8. Add the Quick check and Second pass picks and the new Add a check and Minimal wording in `hooks/lib/pickers.ts`, and change `HANDOFF` in `hooks/lib/models.ts` to ask for files, constraints, what done looks like and how to check it. Why: moves "Refine cases pass" and "A hand-off brief asks for the outcome". Verify: `node scripts/eval-refine.mjs --runs 5` passes every case, tests show each pick reaches the reviewer and is remembered, and a test on `HANDOFF` that fails first shows it asks for constraints and how to check the result, and not for steps in order.
+7. [x] Extend `scripts/eval-refine.mjs` to run a case with chosen picks and to check its rewrite, then add cases to `evals/refine-prompts.json` for both new picks, for Add a check, for Minimal, and for invented steps. Why: moves "Refine cases pass", because today's script cannot see any of these changes. Verify: the 3 existing cases still pass, and the Add a check and Minimal cases run against today's wording with their scores recorded. A known-bad rewrite that invents steps, given to the checker directly, fails.
+8. [x] Add the Quick check and Second pass picks and the new Add a check and Minimal wording in `hooks/lib/pickers.ts`, and change `HANDOFF` in `hooks/lib/models.ts` to ask for files, constraints, what done looks like and how to check it. Why: moves "Refine cases pass" and "A hand-off brief asks for the outcome". Verify: `node scripts/eval-refine.mjs --runs 5` passes every case, tests show each pick reaches the reviewer and is remembered, and a test on `HANDOFF` that fails first shows it asks for constraints and how to check the result, and not for steps in order.
 
 ### Phase: docs and release check
 
-9. Update `README.md`, `CLAUDE.md` and code comments for the 5.6 models, the new suggestions, the Fable trigger, the new picks and the 40-second hook limit. Why: moves "No doc or comment still gives Opus 5.5 or Sonnet 5.5 as current". Verify: a search finds each new suggestion, the Fable trigger, both new picks and the 40-second limit in the docs, every remaining `5.5` in those files is Haiku or history, and each model fact is matched to an Anthropic page.
-10. Run the full checks and a fresh-context review of the whole diff, and fix confirmed problems with a test for each. Why: moves "`claude plugin test .` and `claude plugin validate .` pass". Verify: both commands exit 0, and the review's findings and fixes are listed.
+9. [x] Update `README.md`, `CLAUDE.md` and code comments for the 5.6 models, the new suggestions, the Fable trigger, the new picks and the 40-second hook limit. Why: moves "No doc or comment still gives Opus 5.5 or Sonnet 5.5 as current". Verify: a search finds each new suggestion, the Fable trigger, both new picks and the 40-second limit in the docs, every remaining `5.5` in those files is Haiku or history, and each model fact is matched to an Anthropic page.
+10. [x] Run the full checks and a fresh-context review of the whole diff, and fix confirmed problems with a test for each. Why: moves "`claude plugin test .` and `claude plugin validate .` pass". Verify: both commands exit 0, and the review's findings and fixes are listed.
 
 ## Acceptance Criteria
 
-- [ ] For a long-running prompt, tests show Haiku and Sonnet sessions are offered Opus, then Fable, and an Opus session is offered Keep, then Fable.
-- [ ] Tests show a Fable session is offered Opus, then Keep, for complex and long-running prompts, and keeping Fable changes nothing.
-- [ ] Tests show a moderate prompt suggests Opus with an image or document, and Sonnet with audio or no attachment.
-- [ ] Tests show low effort survives a moderate prompt and is still raised to medium on complex and long-running ones.
+- [x] For a long-running prompt, tests show Haiku and Sonnet sessions are offered Opus, then Fable, and an Opus session is offered Keep, then Fable.
+- [x] Tests show a Fable session is offered Opus, then Keep, for complex and long-running prompts, and keeping Fable changes nothing.
+- [x] Tests show a moderate prompt suggests Opus with an image or document, and Sonnet with audio or no attachment.
+- [x] Tests show low effort survives a moderate prompt and is still raised to medium on complex and long-running ones.
 - [ ] At least 8 blueprint and brief cases are scored with `--runs 3`, and each gets its expected rating on at least 2 of the 3 runs. If the rubric is edited, no rating's mean on the existing cases drops by more than one. If a case still misses, with or without an edit, this stays open and the developer decides.
-- [ ] The fallback test has a recorded result. If the bug is confirmed, then after a fallback the retry goes to the fallback model, and a test proves it.
-- [ ] Refine cases pass on 5 runs for Quick check, Second pass, Add a check and Minimal, including one that fails if the rewrite invents steps.
-- [ ] A hand-off brief asks for the outcome, the constraints and how to check it, and no longer asks for steps in order.
-- [ ] Each new behaviour test fails before its change, and `claude plugin test .` and `claude plugin validate .` pass after it.
-- [ ] No doc or comment still gives Opus 5.5 or Sonnet 5.5 as current, and every model fact matches Anthropic's docs.
+- [x] The fallback test has a recorded result. If the bug is confirmed, then after a fallback the retry goes to the fallback model, and a test proves it.
+- [x] Refine cases pass on 5 runs for Quick check, Second pass, Add a check and Minimal, including one that fails if the rewrite invents steps.
+- [x] A hand-off brief asks for the outcome, the constraints and how to check it, and no longer asks for steps in order.
+- [x] Each new behaviour test fails before its change, and `claude plugin test .` and `claude plugin validate .` pass after it.
+- [x] No doc or comment still gives Opus 5.5 or Sonnet 5.5 as current, and every model fact matches Anthropic's docs.
 
 ## Verification
 

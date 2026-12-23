@@ -4,12 +4,15 @@
  * through `claude -p` so no API key is needed.
  *
  *   node scripts/eval-refine.mjs            each case 5 times
+ *   node scripts/eval-refine.mjs --self-check  only runs each case's known-bad reply through the checker; no model calls
  *   node scripts/eval-refine.mjs --runs 10  each case 10 times, since one run varies: the unfixed reviewer asked the RELEASING.md
  *                                           case's forbidden question in 4 of 10 runs, so a few runs can all come back clean
  *
  * A case passes a run when no question's first line and no issue line matches its `forbid` pattern, and, if it has a
- * `require` pattern, at least one such line matches it. The rewrite is not read.
- * Imports REVIEWER from the mod, so it scores the exact text sent, with the pickers at their defaults.
+ * `require` pattern, at least one such line matches it. The rewrite must match every `rewriteRequire` pattern and no
+ * `rewriteForbid` one. A case's `picks` are the band picks to review with; the rest stay at their defaults. A case's `bad`
+ * is a reply the checker must fail, checked before any model call.
+ * Imports reviewer() from the mod, so it scores the exact text sent.
  * A call that fails, or whose reply has no review, stops the script: a broken harness must not report results.
  * ponytail: the patterns name questions seen in past runs, so a new phrasing of the same mistake slips past; add its pattern to the case.
  */
@@ -18,7 +21,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { REVIEWER } from '../hooks/register.ts'
+import { reviewer } from '../hooks/lib/pickers.ts'
 
 const run = promisify(execFile)
 // As in eval-rating.mjs: a fixed pool, so --runs 99 does not start 99 CLI processes at once.
@@ -33,11 +36,11 @@ if (at !== -1 && !/^[1-9]\d?$/.test(process.argv[at + 1] ?? '')) {
 const cases = JSON.parse(await readFile(new URL('../evals/refine-prompts.json', import.meta.url), 'utf8'))
 
 /** One review through the CLI at the mod's model, from `cwd`, an empty folder with no repo, as the mod's call has none; the reply text. */
-async function review(prompt, cwd) {
+async function review(prompt, picks, cwd) {
   const args = [
     '-p', '--model', 'haiku', '--tools', '', '--no-session-persistence', '--output-format', 'json',
     '--setting-sources', 'project,local', '--strict-mcp-config', '--disable-slash-commands',
-    '--system-prompt', REVIEWER, `<user_prompt>\n${prompt}\n</user_prompt>`,
+    '--system-prompt', reviewer({ workflow: 'written', goal: 'auto', scope: 'written', ...picks }), `<user_prompt>\n${prompt}\n</user_prompt>`,
   ]
   const env = { ...process.env, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
   const { stdout } = await run('claude', args, { env, cwd, maxBuffer: 16 * 1024 * 1024, timeout: 60_000 })
@@ -64,6 +67,30 @@ function asked(reply) {
   return [...questions, ...issues]
 }
 
+/** What is wrong with one reply for this case; empty when it passes. */
+function problems(reply, { forbid, require, rewriteRequire = [], rewriteForbid = [] }) {
+  // forbid: lines that must not appear. require: at least one line must match, so a reviewer gone silent fails.
+  const lines = asked(reply)
+  const bad = forbid ? lines.filter(line => new RegExp(forbid, 'i').test(line)).map(line => `asked: ${line}`) : []
+  if (require && !lines.some(line => new RegExp(require, 'i').test(line))) bad.push(`nothing asked matched /${require}/`)
+  const rewrite = reply.match(/<prompt>([\s\S]*?)<\/prompt>/)?.[1]?.trim() ?? ''
+  for (const p of rewriteRequire) if (!new RegExp(p, 'i').test(rewrite)) bad.push(`rewrite lacks /${p}/: ${rewrite}`)
+  for (const p of rewriteForbid) if (new RegExp(p, 'i').test(rewrite)) bad.push(`rewrite has /${p}/: ${rewrite}`)
+  return bad
+}
+
+// The checker is checked first: a known-bad reply that passes it would make every score below meaningless.
+for (const c of cases.filter(c => c.bad)) {
+  if (!problems(c.bad, c).length) {
+    console.error(`the checker passed a known-bad reply for: ${c.prompt.slice(0, 70)}`)
+    process.exit(1)
+  }
+}
+if (process.argv.includes('--self-check')) {
+  console.log(`checker fails all ${cases.filter(c => c.bad).length} known-bad replies`)
+  process.exit(0)
+}
+
 // A private empty folder (mode 700), not the shared temp root: `project,local` settings are on, so any hook sitting in the
 // working folder would run with this user's privileges. User settings stay off so an installed prompt-triage cannot rate these prompts.
 const cwd = await mkdtemp(join(tmpdir(), 'eval-refine-'))
@@ -72,27 +99,22 @@ try {
   // Its own empty git repository, so Claude Code's project root is this folder and not a repository the temp folder sits inside,
   // whose .claude/settings.local.json would otherwise load (checked with a planted hook).
   await run('git', ['init', '-q', cwd])
-  for (const { prompt, forbid, require } of cases) {
+  for (const c of cases) {
+    const { prompt, picks } = c
     const replies = new Array(runs)
     let next = 0
     await Promise.all(
       Array.from({ length: Math.min(POOL, runs) }, async () => {
         while (next < runs) {
           const i = next++
-          replies[i] = await review(prompt, cwd)
+          replies[i] = await review(prompt, picks, cwd)
         }
       }),
     )
-    // forbid: lines that must not appear. require: at least one line must match, so a reviewer gone silent fails.
-    const hits = replies.map(r => {
-      const lines = asked(r)
-      const bad = forbid ? lines.filter(line => new RegExp(forbid, 'i').test(line)) : []
-      if (require && !lines.some(line => new RegExp(require, 'i').test(line))) bad.push(`(nothing matched require /${require}/)`)
-      return bad
-    })
+    const hits = replies.map(r => problems(r, c))
     const bad = hits.filter(h => h.length).length
-    console.log(`${bad ? 'FAIL' : 'ok  '} ${runs - bad}/${runs} runs clean: ${prompt.slice(0, 70)}`)
-    for (const line of hits.flat()) console.log(`       asked: ${line}`)
+    console.log(`${bad ? 'FAIL' : 'ok  '} ${runs - bad}/${runs} runs clean: ${picks ? `${JSON.stringify(picks)} ` : ''}${prompt.slice(0, 70)}`)
+    for (const line of hits.flat()) console.log(`       ${line}`)
     if (bad) failed = true
   }
 } finally {

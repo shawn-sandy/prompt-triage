@@ -1,18 +1,20 @@
 import type { ModelEffort } from 'claude-code'
 
 // Each rating and the model alias it suggests.
-export const SUGGEST = { simple: 'haiku', moderate: 'sonnet', complex: 'opus', 'long-running': 'fable' } as const
+export const SUGGEST = { simple: 'haiku', moderate: 'sonnet', complex: 'opus', 'long-running': 'opus' } as const
 export type Rating = keyof typeof SUGGEST
-// The least effort each rating runs at; simple leaves the session's own. Medium is at or below the defaults the model-selection post gives
-// (Opus 5.5 medium; Fable 5.2 medium in Claude Code), so the minimum only catches effort the person lowered by hand.
-export const FLOOR: Record<Rating, ModelEffort | undefined> = { simple: undefined, moderate: 'medium', complex: 'medium', 'long-running': 'medium' }
+// The least effort each rating runs at; simple and moderate leave the session's own. Medium is at or below the defaults
+// (Opus 5.6 medium per the models overview; Fable 5.2 medium in Claude Code per the model-selection post), so the minimum
+// only catches effort the person lowered by hand.
+export const FLOOR: Record<Rating, ModelEffort | undefined> = { simple: undefined, moderate: undefined, complex: 'medium', 'long-running': 'medium' }
 export const LEVELS: readonly ModelEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
-// The two ratings that want the strongest model, so one already at or above the suggestion fits.
+// The two ratings that want a strong model. A model above the suggestion (Fable, Mythos) costs twice as much, so they are offered it too.
 export const STRONG: readonly Rating[] = ['complex', 'long-running']
-// ponytail: long-running is the only rating whose suggestion sits two tiers above the next rating's, and the rater's
-// measured misses over-rate complex as long-running, so it alone offers the tier below as a one-click correction.
-// Upgrade path: if a later eval shows another rating over-rating, give that one a step down too.
-export const STEP_DOWN: Partial<Record<Rating, string>> = { 'long-running': SUGGEST.complex }
+// The stronger model offered second, after the suggestion, since Fable is worth it only on its trigger.
+export const STEP_UP: Partial<Record<Rating, string>> = { 'long-running': 'fable' }
+/** When Fable is worth its price, said in a complex or long-running dialog that has Fable among its choices. */
+export const FABLE_TRIGGER =
+  'Fable is worth it only for more than a day unattended, one lead managing many agents, or a job opus already fell short on at higher effort.'
 
 export const ALIASES = ['haiku', 'sonnet', 'opus', 'fable'] as const
 // Model families by strength; Mythos ranks with Fable.
@@ -29,7 +31,7 @@ export const SIZE: Record<Rating, string> = {
   simple: 'haiku or low effort would do',
   moderate: 'a sonnet-sized task',
   complex: 'an opus-sized task, and opus at medium effort is the recommended default for one',
-  'long-running': 'a fable-sized job',
+  'long-running': 'a long job, and opus is the default for one',
 }
 /** The dialog's keep option names the model it keeps, so the choice reads without translating "current". */
 export const keep = (model: string) => `Keep ${model}`
@@ -43,7 +45,8 @@ export const REFINE = 'Refine prompt'
 export const HANDOFF =
   'The user chose to run this task in a new session. Start one with the start_session tool ' +
   '(initiation "offer", context "fresh"), using the prompt above as its brief plus a short written plan of the task ' +
-  '(the files involved and the steps in order), so the new session starts from the plan and does not redo your reading. Do not do the task here.'
+  '(the files involved, the constraints, what done looks like and how to check it), so the new session starts informed and does not ' +
+  'redo your reading. Do not do the task here.'
 
 /**
  * One logged decision: the rating, the main-loop model before and after, and the option chosen. `id` is random and links to nothing

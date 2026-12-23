@@ -5,6 +5,7 @@ import {
   ALIASES,
   chosen,
   COUNT,
+  FABLE_TRIGGER,
   HANDOFF,
   keep,
   LOW_EFFORT,
@@ -16,14 +17,14 @@ import {
   REFINE,
   SIZE,
   type Spend,
-  STEP_DOWN,
+  STEP_UP,
   STRONG,
   SUGGEST,
   switchTo,
   type Tracked,
 } from './lib/models.ts'
 import { COMPACT_WINDOW, compactAt400k, windowShare } from './lib/context.ts'
-import { decide, dropEffort, dropModel, endOverride, onModel, type Override, overrideLine, retarget, stepEffort } from './lib/override.ts'
+import { decide, dropEffort, dropModel, endOverride, onModel, type Override, overrideLine, retarget, stepEffort, yieldToFallback } from './lib/override.ts'
 import { loadPicks, PICKER_KEYS, PICKERS, type Picks, REVIEWER, reviewer, shows } from './lib/pickers.ts'
 import { COMPACT_NUMBER, isoDate, kind, tally, usd } from './lib/stats.ts'
 
@@ -301,36 +302,47 @@ async function choose(
   const { rating, reading } = rated
 
   const current = await $.session.model()
-  const suggested = SUGGEST[rating]
+  // A moderate task with something to look at goes to opus. Only the type is read; the item is never opened.
+  const seen = rating === 'moderate' ? e.attachments?.find(a => a.type === 'image' || a.type === 'document')?.type : undefined
+  const suggested = seen ? 'opus' : SUGGEST[rating]
   const strong = STRONG.includes(rating)
   // ponytail: start_session exists only in the desktop app, so the hand-off is offered there alone
   const canHandOff = strong && (await $.session.surfaces()).includes('desktop')
-  // A strong rating fits a model ranked at or above its suggestion, or one the mod cannot rank, so it never offers a step down;
-  // lower ratings still offer a cheaper one.
+  // A strong rating fits only its suggestion's tier, or a model the mod cannot rank: one above it (Fable, Mythos) is offered
+  // the suggestion, to save its price. Lower ratings fit only the suggested family.
   const have = rank(current)
-  const fits = strong ? have === undefined || have >= RANK[suggested]! : current.toLowerCase().includes(suggested)
-  // The tier below the suggestion, offered after it and only while it is itself a step up from the current model.
-  const under = STEP_DOWN[rating]
-  const below = under !== undefined && !fits && have !== undefined && have < RANK[under]! ? under : undefined
-  const switches = [...(fits ? [] : [switchTo(suggested)]), ...(below ? [switchTo(below)] : [])]
+  const fits = strong ? have === undefined || have === RANK[suggested] : current.toLowerCase().includes(suggested)
+  // The stronger model, offered second and only while it is a step up from the current one.
+  const over = STEP_UP[rating]
+  const above = over !== undefined && have !== undefined && have < RANK[over]! ? [switchTo(over)] : []
   // The guide prefers lowering effort to switching models, so a simple prompt is offered that first; but two or more tiers above
   // haiku the switch is the far stronger lever, so there it leads.
   const lower = rating === 'simple' && !fits ? [LOW_EFFORT] : []
   const far = have !== undefined && have - RANK[suggested]! >= 2
-  const options = [...(far ? [...switches, ...lower] : [...lower, ...switches]), keep(current), ...(canHandOff ? [NEW_SESSION] : [])]
+  // A model that fits leads with keeping it.
+  // Without the effort note, since a moderate prompt holds no effort minimum.
+  const switches = [seen ? `Switch to ${suggested}` : switchTo(suggested), ...above]
+  const models = fits
+    ? [keep(current), ...above]
+    : [...(far ? [...switches, ...lower] : [...lower, ...switches]), keep(current)]
+  const options = [...models, ...(canHandOff ? [NEW_SESSION] : [])]
   if (options.length < 2) return { rating, current }
 
   // A suggestion two or more tiers up is a big step, so the dialog says so in tiers. Never in prices or dollar amounts: they go stale.
   // ponytail: tiers are counted from RANK, so a model the mod cannot rank (have undefined) gets no wording
   const up = have === undefined ? 0 : RANK[suggested]! - have
   const gap = !fits && up >= 2 ? ` ${suggested[0]!.toUpperCase()}${suggested.slice(1)} is ${COUNT[up] ?? up} tiers above your current model.` : ''
+  // Said wherever fable is a choice: offered as the step up, or the model being kept.
+  const trigger = strong && (above.length || have === RANK.fable) ? ` ${FABLE_TRIGGER}` : ''
+  const why = seen ? ` Opus is suggested because ${seen === 'image' ? 'an image' : 'a document'} is attached.` : ''
   // The rating call already returned the reading; a simple prompt is cheap to misread, so it gets none.
   const readAs = rating === 'simple' ? undefined : reading
   // Offered only where the dialog shows anyway, so it adds no question; /refine-prompt covers the rest.
   const answer = await $.ui
-    .ask(`${readAs ? `Read as: ${readAs}. ` : ''}Rated ${rating}: ${SIZE[rating]}. You are on ${current}.${gap} Run it how?`, {
+    .ask(`${readAs ? `Read as: ${readAs}. ` : ''}Rated ${rating}: ${SIZE[rating]}.${why} You are on ${current}.${gap}${trigger} Run it how?`, {
       header: 'Model',
-      options: canImprove ? [...options, REFINE] : options,
+      // The dialog takes 4 options at most, and with 5 it never shows; Refine goes, since the band and /refine-prompt offer it too.
+      options: canImprove && options.length < 4 ? [...options, REFINE] : options,
     })
     .catch(() => undefined)
   return answer === undefined ? { rating, current, dismissed: true } : { rating, current, answer }
@@ -776,8 +788,9 @@ export const register: Register = (on, options) => {
   // ponytail: rewrites each request rather than running /model, which cannot run while the prompt waits on this hook
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) return yield* next(e)
+    const fellBack = yieldToFallback(override, e.turnId, e.model)
     const { change, show } = stepEffort(override, e.effort)
-    if (show) $.ui.status(overrideLine(override))
+    if (show || fellBack) $.ui.status(overrideLine(override))
     const { model, effort } = override
     // Recorded after the mod's own change, so the entry holds what the request ran at, not what the session asked for.
     const sent = change ? effort : e.effort
@@ -785,7 +798,7 @@ export const register: Register = (on, options) => {
     return yield* next({ ...e, ...(model ? { model } : {}), ...(change ? { effort } : {}) })
   })
 
-  // After a switch up to opus or fable, exploration would run at that model's rate; it is read-only and cheap to check, so it runs on haiku.
+  // After a switch to opus or fable, exploration would run at that model's rate; it is read-only and cheap to check, so it runs on haiku.
   // Only the built-in Explore (the engine provides it; a plugin's or the person's agent of that name is left alone), a new run (a resumed
   // one is pinned), no teammate, and a spawn that names no model of its own.
   on('agent.spawn', ($, e, next) => {

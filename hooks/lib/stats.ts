@@ -2,7 +2,7 @@ import { LEVELS, LOG_CAP, LOW_EFFORT, NEW_SESSION, RANK, SUGGEST, rank, type Dec
 
 /** A decision's tier direction: 1 up, -1 down, 0 none; undefined for a change between names the mod cannot rank. */
 export const direction = (d: Decision) => {
-  // A switch is a change of tier where both ends rank ("use opus" on claude-opus-5-5 is none); unrankable names compare as text.
+  // A switch is a change of tier where both ends rank ("use opus" on claude-opus-5-6 is none); unrankable names compare as text.
   const [a, b] = [rank(d.from), rank(d.to)]
   return a === undefined || b === undefined ? (d.to === d.from ? 0 : undefined) : Math.sign(b - a)
 }
