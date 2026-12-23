@@ -7,7 +7,7 @@ repo: shawn-sandy/prompt-triage
 issue: https://github.com/shawn-sandy/prompt-triage/issues/93
 priority: Medium
 artifact: 9159df2c-76b3-48af-bad0-eb50623f3eab
-published: 80e4a1405b6e
+published: 859479a84e58
 ---
 
 # Blueprint: send big jobs to Opus 5.6, and keep Fable for the few that need it
@@ -23,7 +23,7 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 ## Scope
 
 - **Long-running prompts** suggest Opus, with Fable as the second choice. The dialog says when Fable is worth it: more than a day unattended, one lead managing many agents, or Opus already fell short at higher effort.
-- **Sessions already on Fable** are offered Opus for complex and long-running prompts, with staying on Fable as the other choice. Today they are not asked.
+- **Sessions already on Fable** are offered Opus for complex and long-running prompts, with staying on Fable as the other choice. Today they are never offered another model; on desktop they are asked only whether to keep Fable or open a new session.
 - **Moderate prompts with an image or document attached** suggest Opus, and the dialog says why.
 - **Low effort set by hand** stays low on moderate prompts.
 - **Blueprint prompts** get their own rating test cases. Writing a blueprint, or building a whole one, should rate complex (Opus). Writing a small brief, or building one defined part, should rate moderate (Sonnet).
@@ -46,7 +46,7 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 
 ## Decisions
 
-- A session on Fable is offered Opus, because Fable costs twice as much per token and should be used only on its trigger. This covers complex prompts too, since they need less than long-running ones. Mythos, which the mod ranks with Fable, is treated the same. A model the mod cannot rank is still not asked.
+- A session on Fable is offered Opus, because Fable costs twice as much per token and should be used only on its trigger. This covers complex prompts too, since they need less than long-running ones. Mythos, which the mod ranks with Fable, is treated the same. A model the mod cannot rank is still never offered a switch.
 - One chain in five phases, not parallel lanes, because most steps change `hooks/register.test.ts` or `hooks/lib/models.ts`.
 - Attachments are recognised by type only. The mod never opens them, and never opens a blueprint a prompt names.
 - Complex and long-running prompts keep their medium effort minimum, because low effort is a poor fit for them.
@@ -79,8 +79,8 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 
 ### Phase: routing
 
-1. Make long-running suggest Opus, with Fable as the step up, in `hooks/lib/models.ts` and `hooks/register.ts`, put the Fable trigger in the dialog, and offer Opus to a session already on Fable for complex and long-running prompts. Why: moves "For a long-running prompt, tests show Haiku and Sonnet sessions are offered Opus, then Fable". Verify: tests for Haiku, Sonnet, Opus, Fable and Mythos fail first where behaviour changes, an unknown model is still not asked, then `claude plugin test .` passes, including the new-session picker tests.
-2. Suggest Opus in `hooks/register.ts` when a moderate prompt has an image or document in `e.attachments`, and say why in the dialog. Why: moves "a moderate prompt suggests Opus with an image or document". Verify: tests for image, document, audio and no attachment fail first where behaviour changes, then pass, and a simple prompt with an image is unchanged.
+1. Make long-running suggest Opus, with Fable as the step up, in `hooks/lib/models.ts` and `hooks/register.ts`, put the Fable trigger in the dialog, and offer Opus to a session already on Fable for complex and long-running prompts. Why: moves "For a long-running prompt, tests show Haiku and Sonnet sessions are offered Opus, then Fable". Verify: tests for Haiku, Sonnet, Opus, Fable and Mythos fail first where behaviour changes, an unknown model is still offered no switch, with and without desktop, then `claude plugin test .` passes, including the new-session picker tests.
+2. Suggest Opus in `hooks/register.ts` when a moderate prompt has an image or document in `e.attachments`, and say why in the dialog. Why: moves "a moderate prompt suggests Opus with an image or document". Verify: tests for image, document, audio and no attachment fail first where behaviour changes, then pass, one of them checks that the dialog names the attachment as the reason, and a simple prompt with an image is unchanged.
 3. Remove the moderate effort minimum from `FLOOR` in `hooks/lib/models.ts`. Why: moves "low effort survives a moderate prompt". Verify: a test shows a low-effort request stays low on moderate, and is raised to medium on complex and long-running.
 
 ### Phase: safety fallback
@@ -90,16 +90,16 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 
 ### Phase: blueprint ratings
 
-6. Add at least 8 cases to `evals/rating-prompts.json` for writing and building blueprints and briefs, and score the current rubric. Edit `RATER` only if they miss. Why: moves "At least 8 blueprint and brief cases are scored". Verify: `node scripts/eval-rating.mjs --runs 3` output is recorded before any edit and again after one, with the existing 168 cases also scored on their own.
+6. Add at least 8 cases to `evals/rating-prompts.json` for writing and building blueprints and briefs, and score the current rubric. Edit `RATER` only if they miss. Why: moves "At least 8 blueprint and brief cases are scored". Verify: `node scripts/eval-rating.mjs --runs 3` lists at least 8 new cases, each with its expected rating (writing or building a whole blueprint is complex; a small brief or one defined part is moderate). The new cases and the existing 168 are scored separately. If `RATER` is edited, the new cases' mean rises and no rating's mean on the existing cases drops by more than one; otherwise the edit is reverted.
 
 ### Phase: refine
 
-7. Extend `scripts/eval-refine.mjs` to run a case with chosen picks and to check its rewrite, then add cases to `evals/refine-prompts.json` for both new picks, for Add a check, for Minimal, and for invented steps. Why: moves "Refine cases pass", because today's script cannot see any of these changes. Verify: the 3 existing cases still pass, and the Add a check and Minimal cases run against today's wording with their scores recorded.
-8. Add the Quick check and Second pass picks and the new Add a check and Minimal wording in `hooks/lib/pickers.ts`, and change `HANDOFF` in `hooks/lib/models.ts` to ask for files, constraints, what done looks like and how to check it. Why: moves "Refine cases pass" and "A hand-off brief asks for the outcome". Verify: `node scripts/eval-refine.mjs --runs 5` passes every case, and tests show each pick reaches the reviewer and is remembered.
+7. Extend `scripts/eval-refine.mjs` to run a case with chosen picks and to check its rewrite, then add cases to `evals/refine-prompts.json` for both new picks, for Add a check, for Minimal, and for invented steps. Why: moves "Refine cases pass", because today's script cannot see any of these changes. Verify: the 3 existing cases still pass, and the Add a check and Minimal cases run against today's wording with their scores recorded. A known-bad rewrite that invents steps, given to the checker directly, fails.
+8. Add the Quick check and Second pass picks and the new Add a check and Minimal wording in `hooks/lib/pickers.ts`, and change `HANDOFF` in `hooks/lib/models.ts` to ask for files, constraints, what done looks like and how to check it. Why: moves "Refine cases pass" and "A hand-off brief asks for the outcome". Verify: `node scripts/eval-refine.mjs --runs 5` passes every case, tests show each pick reaches the reviewer and is remembered, and a test on `HANDOFF` that fails first shows it asks for constraints and how to check the result, and not for steps in order.
 
 ### Phase: docs and release check
 
-9. Update `README.md`, `CLAUDE.md` and code comments for the 5.6 models, the new suggestions, the Fable trigger, the new picks and the 40-second hook limit. Why: moves "No doc or comment still gives Opus 5.5 or Sonnet 5.5 as current". Verify: every remaining `5.5` in those files is Haiku or history, and each model fact is matched to an Anthropic page.
+9. Update `README.md`, `CLAUDE.md` and code comments for the 5.6 models, the new suggestions, the Fable trigger, the new picks and the 40-second hook limit. Why: moves "No doc or comment still gives Opus 5.5 or Sonnet 5.5 as current". Verify: a search finds each new suggestion, the Fable trigger, both new picks and the 40-second limit in the docs, every remaining `5.5` in those files is Haiku or history, and each model fact is matched to an Anthropic page.
 10. Run the full checks and a fresh-context review of the whole diff, and fix confirmed problems with a test for each. Why: moves "`claude plugin test .` and `claude plugin validate .` pass". Verify: both commands exit 0, and the review's findings and fixes are listed.
 
 ## Acceptance Criteria

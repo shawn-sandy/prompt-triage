@@ -124,8 +124,8 @@ After a switch in the dialog, `hooks/register.ts:785` sets the picked model on *
 request. The type declarations say the incoming model can be "a fallback's". So the mod could send the
 retry back to the model that was just blocked.
 
-This comes from reading the code and has not been reproduced. Do a spike first: log the incoming model
-on each step during a real or simulated fallback. If it is confirmed, stop overriding once the
+This comes from reading the code and has not been reproduced. The blueprint tests it first: log the incoming
+model on each step during a simulated fallback. If it is confirmed, stop overriding once the
 incoming model is a fallback, and clear the status line.
 
 ### 6. Update facts from the 5.5 generation
@@ -174,14 +174,17 @@ mean drops by more than one case.
 
 ## Order of work
 
-| Step | Changes | How it is proven |
-| --- | --- | --- |
-| PR 1: routing | 1, 2, 4, 6 | New failing tests first, for the options on each current model, for attachments, and for `low` surviving on `moderate`. Then the full suite. |
-| Spike | 5 | The incoming model observed on a step after a fallback. |
-| PR 2: blueprints | 7 | New rating cases scored with `--runs 3` before and after any rubric edit. |
-| PR 3: prompts | 3 | New refine eval cases, compared before and after with `--runs 3`. |
+The work is one branch with one commit per phase, as the blueprint sets out.
 
-After PR 1 ships, run `/triage-stats since <release date>` once there are about 20 new `long-running`
+| Phase | Changes | How it is proven |
+| --- | --- | --- |
+| Routing | 1, 2, 4 | New failing tests first, for the options on each current model, for attachments, and for `low` surviving on `moderate`. Then the full suite. |
+| Safety fallback | 5 | The incoming model observed on a step after a fallback. |
+| Blueprint ratings | 7 | New rating cases scored with `--runs 3` before and after any rubric edit. |
+| Refine | 3 | New refine eval cases, compared before and after with `--runs 5`. |
+| Docs and release check | 6 | Each model fact matched to an Anthropic page, then the full suite and a review. |
+
+After release, run `/triage-stats since <release date>` once there are about 20 new `long-running`
 decisions. If most people still pick Fable, or sessions kept on Opus need rework, reverse change 1.
 
 ## Decisions
