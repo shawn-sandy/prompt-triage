@@ -28,15 +28,19 @@ says. The changes, in order of value:
   [Prompting Claude Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6).
 - **Decision log**: the newest 200 decisions in the store of the `--plugin-dir` copy, 2026-11-22 to
   2026-12-23. These are one person's sessions, and nearly all of them started on Opus 5.5. The costs
-  are the engine's estimates. They compare different tasks, so they show where money goes, not what a
+  are the engine's estimates at API prices, not a bill: these sessions ran on a subscription. They compare different tasks, so they show where money goes, not what a
   different model would have cost.
 
-| Rating | Decisions | Logged cost | Share |
-| --- | --- | --- | --- |
-| simple | 38 | $123.30 | 7% |
-| moderate | 81 | $413.91 | 24% |
-| complex | 58 | $553.58 | 32% |
-| long-running | 23 | $630.43 | 37% |
+| Rating | Decisions | Estimated cost | Share | Average context at the last turn |
+| --- | --- | --- | --- | --- |
+| simple | 38 | $123.30 | 7% | 225K tokens (34 sessions) |
+| moderate | 81 | $413.91 | 24% | 228K tokens (72 sessions) |
+| complex | 58 | $553.58 | 32% | 270K tokens (52 sessions) |
+| long-running | 23 | $630.43 | 37% | 263K tokens (20 sessions) |
+
+The token column is how full the context was at a session's latest turn, for the sessions that recorded
+it. The log does not keep the total tokens a session used, which is higher because each request sends the
+context again. The token figures were read later on 2026-12-23 than the costs.
 
 ## Proposed changes
 
