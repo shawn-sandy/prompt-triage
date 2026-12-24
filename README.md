@@ -14,9 +14,10 @@ desktop app it can also hand a complex or long-running task to a new session.
    rubric that defines each rating by the shape of the task:
    - `simple`: a question with a short answer, a lookup, or a small edit in
      one known place.
-   - `moderate`: an ordinary coding task with a clear goal in a few files.
-   - `complex`: work that needs design judgment or reasoning across a system,
-     done in one sitting.
+   - `moderate`: an ordinary coding task with a clear goal in a few files, or a
+     longer brief that already names each change or check to make.
+   - `complex`: work whose design or cause is still open and needs judgment or
+     reasoning across a system, done in one sitting.
    - `long-running`: a large job meant to run on its own for hours, such as a
      codebase-wide migration or a port to another framework.
 2. Each rating suggests a model: simple to `haiku`, moderate to `sonnet`,
@@ -597,8 +598,8 @@ not run the typecheck.
 
 ### Evaluating the rating
 
-`evals/rating-prompts.json` holds 176 realistic first prompts, 40 each for `simple` and
-`long-running` and 48 each for `moderate` and `complex`, each labeled with the rating it should get. `scripts/eval-rating.mjs` imports
+`evals/rating-prompts.json` holds 188 realistic first prompts, 40 each for `simple` and
+`long-running`, 58 for `moderate` and 50 for `complex`, each labeled with the rating it should get. `scripts/eval-rating.mjs` imports
 the rubric (`RATER`) and the reply parser (`parseRating`) from
 `hooks/register.ts`, rates each prompt through `claude -p` at `haiku` and
 effort `low`, and prints per-rating accuracy with a Wilson 95% confidence
@@ -607,8 +608,8 @@ that named no rating. The interval is the point: at the earlier 8 cases per
 rating, `complex` scored 5/8, an interval of 31-86%, too wide to tell a
 rubric change from noise; at 40 the same score would read 47-76%. `--baseline` scores bare labels with no
 definitions instead, for comparison. The model's replies also vary between
-runs: the unchanged rubric has scored `complex` 34/40 on one run and 36/40 on
-the next. `--runs N` (1 to 20) rates every case N times and prints each rating's mean
+runs: the unchanged rubric has scored `complex` 31/50 on one run and 36/50 on
+another. `--runs N` (1 to 20) rates every case N times and prints each rating's mean
 score, the count on each run, and a confusion table summed over the runs; the
 interval is taken on the mean over the cases, not over every call, since
 rating one prompt again is not a fresh sample. Compare rubric changes on the

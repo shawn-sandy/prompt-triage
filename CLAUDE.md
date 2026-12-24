@@ -100,10 +100,11 @@ node scripts/eval-refine.mjs   # scores the refine reviewer's questions and pick
 node scripts/check-child-model.mjs <session-id> sonnet   # a started session ran on the model it was given; see the verify skill
 ```
 
-The eval makes 176 `claude -p --model haiku` calls per run. One run of the unchanged rubric has
-scored `complex` anywhere from 32/40 to 36/40, so compare rubric changes on the mean of several
+The eval makes 188 `claude -p --model haiku` calls per run. One run of the unchanged rubric has
+scored `complex` anywhere from 31/50 to 36/50, so compare rubric changes on the mean of several
 runs. It needs Node 24, a signed-in `claude` and
-network access to api.anthropic.com; in a sandbox, a timeout means that host is blocked. It
+network access to api.anthropic.com; in a sandbox, a timeout means that host is blocked. Scores recorded
+before the eval got its own folder (2026-12-23) may be skewed by this file, so do not compare with those. It
 imports `RATER` and `parseRating` from `hooks/register.ts`, so both must stay exported.
 `eval-refine.mjs` makes one call per case per run and imports `reviewer` from `hooks/lib/pickers.ts`;
 `--self-check` runs only the known-bad replies, with no model call.
