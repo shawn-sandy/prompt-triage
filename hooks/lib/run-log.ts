@@ -9,7 +9,8 @@ import type { EngineInterface } from 'claude-code'
 /** The folder the files sit in, under the Claude configuration directory; undefined when neither variable names one. */
 export async function runLogDir($: EngineInterface): Promise<string | undefined> {
   const config = await $.env.get('CLAUDE_CONFIG_DIR')
-  const home = config ? undefined : await $.env.get('HOME')
+  // USERPROFILE is the home directory on native Windows, which sets no HOME.
+  const home = config ? undefined : (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
   const base = config || (home ? `${home}/.claude` : undefined)
   return base && `${base}/prompt-triage`
 }

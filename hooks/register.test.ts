@@ -35,6 +35,8 @@ type Setup = {
   restate?: string
   /** The draft in the prompt box, read at each `$.prompt.read()`; empty when not given. */
   draft?: string
+  /** The environment variables the mod reads; `HOME` alone when not given. */
+  env?: Record<string, string>
   /** What the mod's store holds at the start. */
   store?: Record<string, unknown>
   /** Every store write fails, as a full store would. */
@@ -159,7 +161,7 @@ function engine(on: On, s: Setup) {
   const store: Record<string, unknown> = { ...s.store }
   // The run log's files, by path, and what names their folder.
   const files: Record<string, string> = {}
-  on('env.get', (_$, e) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }))
+  on('env.get', (_$, e) => ({ value: (s.env ?? { HOME: '/home/me' })[e.name] }))
   on('session.root', () => ({ value: '/work/site' }))
   on('fs.read', (_$, e) => ({ value: files[e.path] ?? '' }))
   on('fs.write', (_$, e) => {
@@ -3578,4 +3580,11 @@ test('a new session brief is rated and logged without the brief', async ($, on) 
     { event: 'start_session', rating: 'moderate', modelBefore: 'claude-opus-5-5', modelAfter: 'sonnet', choice: 'Start it on sonnet' },
   ])
   expect(seen.files[LOG_FILE]).not.toContain('zebrafish')
+})
+
+test('with no HOME, as on native Windows, the run log sits under USERPROFILE', async ($, on) => {
+  const seen = engine(on, { answer: 'Keep claude-sonnet-5-5', env: { USERPROFILE: '/winhome/me' } })
+
+  await submit($, 'Redesign the auth layer')
+  expect(Object.keys(seen.files)).toEqual([`/winhome/me/.claude/prompt-triage/${SESSION_ID}.jsonl`])
 })

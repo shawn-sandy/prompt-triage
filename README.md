@@ -280,7 +280,7 @@ date and time), `session`, `project` (the project folder) and an `event`:
 
 | `event` | When | Other fields |
 | --- | --- | --- |
-| `run` | A first prompt was rated, or rating it failed. | `rating`, `modelBefore`, `modelAfter`, `choice`, and, once the first request is sent, `effortBefore` and `effortAfter`. A failed rating has only `choice`. |
+| `run` | A first prompt was rated, or rating it failed. | `id`, `rating`, `modelBefore`, `modelAfter`, `choice`, and, once the first request is sent, `effortBefore` and `effortAfter`. A prompt held back for **Refine prompt** has no `id` or effort fields. A failed rating has only `choice`. |
 | `effort` | The mod raised or lowered effort: the moment the status line first says so. | `rating`, `model`, `effortBefore`, `effortAfter`. |
 | `hand-off` | **Run in: New session** sent a prompt to a new session, unrated. | `choice`. |
 | `start_session` | Claude started a session and the mod asked which model it runs on. | `rating`, `modelBefore`, `modelAfter`, `choice`. |
@@ -612,7 +612,7 @@ prompt text is logged. `/triage-stats` reads it; nothing else does.
 
 The mod also writes one file per session, the
 [run log](#checking-runs-the-run-log-and-triage-stats), which does name the
-session id and the project folder. It reads `HOME` and `CLAUDE_CONFIG_DIR` to
+session id and the project folder. It reads `HOME`, `USERPROFILE` and `CLAUDE_CONFIG_DIR` to
 place it, writes no other file and makes no network requests of its own. The
 only context it adds is the new-session instruction described above, and only
 when you choose that option.
