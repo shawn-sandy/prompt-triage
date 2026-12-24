@@ -423,6 +423,21 @@ test('starting a session asks which model it runs on here, and the pick goes int
   expect(seen.store.decisions).toBeUndefined()
 })
 
+test('a recommendation above this model is named as not pickable here, with the switch for later', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex' })
+
+  await start($)
+  expect(seen.questions[0]).toContain('Opus cannot be picked here')
+  expect(seen.questions[0]).toContain('switch to opus once the new session opens')
+})
+
+test('a recommendation this model can offer adds no note to the start question', async ($, on) => {
+  const seen = engine(on, { model: 'claude-opus-5-5', rating: 'complex' })
+
+  await start($)
+  expect(seen.questions[0]).not.toContain('cannot be picked here')
+})
+
 test('a start that names its model, or forks this conversation, is not asked about', async ($, on) => {
   const seen = engine(on, { model: 'claude-opus-5-5', rating: 'moderate', answer: 'Start it on sonnet' })
 

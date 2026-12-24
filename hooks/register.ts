@@ -889,8 +889,13 @@ export const register: Register = (on, options) => {
     const first = suggested !== undefined && cheaper.includes(suggested as (typeof cheaper)[number]) ? [suggested] : []
     const options = [...first.map(label), keep(current), ...cheaper.filter(alias => alias !== suggested).map(label)]
     const why = rated ? `Its brief is rated ${rated.rating}: ${SIZE[rated.rating]}. ` : ''
+    // A stronger suggestion is not among the options, so say why and when it can be had.
+    const above =
+      suggested && RANK[suggested]! > have!
+        ? `${suggested[0]!.toUpperCase()}${suggested.slice(1)} cannot be picked here: a new session can only start on this model or a cheaper one. You can switch to ${suggested} once the new session opens. `
+        : ''
     const answer = await $.ui
-      .ask(`Claude is starting a new session. ${why}It would run on ${current}. Which model?`, { header: 'New session', options })
+      .ask(`Claude is starting a new session. ${why}It would run on ${current}. ${above}Which model?`, { header: 'New session', options })
       .catch(() => undefined)
     const picked = cheaper.find(alias => answer === label(alias)) ?? cheaper.find(alias => alias === pickedModel(answer))
     // The brief is prompt text, so only the rating and the models are logged.
