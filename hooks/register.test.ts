@@ -35,6 +35,10 @@ type Setup = {
   restate?: string
   /** The draft in the prompt box, read at each `$.prompt.read()`; empty when not given. */
   draft?: string
+  /** The environment variables the mod reads; `HOME` alone when not given. */
+  env?: Record<string, string>
+  /** Which `$.fs.write` calls reject, counted from 1. */
+  failWrites?: number[]
   /** What the mod's store holds at the start. */
   store?: Record<string, unknown>
   /** Every store write fails, as a full store would. */
@@ -157,6 +161,17 @@ function engine(on: On, s: Setup) {
   advance = clock.advance
   // The mod's store, kept here so a test reads what was saved.
   const store: Record<string, unknown> = { ...s.store }
+  // The run log's files, by path, and what names their folder.
+  const files: Record<string, string> = {}
+  on('env.get', (_$, e) => ({ value: (s.env ?? { HOME: '/home/me' })[e.name] }))
+  on('session.root', () => ({ value: '/work/site' }))
+  on('fs.read', (_$, e) => ({ value: files[e.path] ?? '' }))
+  let fileWrites = 0
+  on('fs.write', (_$, e) => {
+    if (s.failWrites?.includes(++fileWrites)) throw new Error('disk full')
+    files[e.path] = e.text
+    return { value: undefined }
+  })
   on('store.get', (_$, e) => {
     if (s.storeReadFails) throw new Error('store unreadable')
     return { value: store[e.key] }
@@ -255,7 +270,10 @@ function engine(on: On, s: Setup) {
     }
   })
   // The engine resolves each path against the working directory, so a listed path matches by its end.
-  on('fs.exists', (_$, e) => ({ value: Array.isArray(s.exists) ? s.exists.some(p => e.path.endsWith(`/${p}`)) : (s.exists ?? true) }))
+  on('fs.exists', (_$, e) => {
+    if (e.path.endsWith('.jsonl')) return { value: e.path in files }
+    return { value: Array.isArray(s.exists) ? s.exists.some(p => e.path.endsWith(`/${p}`)) : (s.exists ?? true) }
+  })
   on('prompt.fill', async (_$, e) => {
     await s.onFill?.()
     filled.push(e.text)
@@ -265,6 +283,7 @@ function engine(on: On, s: Setup) {
 
   return {
     writes: () => writes,
+    files,
     redraws: () => redraws,
     store,
     ran,
@@ -2974,7 +2993,7 @@ for (const args of ['since 9/22/2026', 'since 2026-13-01', 'since 2026-02-30', '
     engine(on, { turns: 3, store: { decisions: DATED } })
 
     const { text } = await command($, 'triage-stats', args)
-    expect(text).toContain('Usage: /triage-stats [since YYYY-MM-DD]')
+    expect(text).toContain('Usage: /triage-stats [today | session | since YYYY-MM-DD]')
     expect(text).not.toContain('| Rating |')
   })
 }
@@ -3460,4 +3479,127 @@ test('the hand-off asks for constraints and how to check the result, not steps i
   expect(HANDOFF).toMatch(/constraints/)
   expect(HANDOFF).toMatch(/how to check/)
   expect(HANDOFF).not.toMatch(/steps in order/)
+})
+
+// --- The per-session run log, and the stats scopes ---
+
+const LOG_FILE = `/home/me/.claude/prompt-triage/${SESSION_ID}.jsonl`
+const lines = (files: Record<string, string>) =>
+  (files[LOG_FILE] ?? '')
+    .split('\n')
+    .filter(Boolean)
+    .map(l => JSON.parse(l) as Record<string, unknown>)
+
+test('a rated prompt is logged to a file named for the session, without its text', async ($, on) => {
+  const seen = engine(on, { answer: 'Switch to opus (medium effort or higher)', restate: 'redesign zebrafish auth' })
+
+  await submit($, 'Redesign the zebrafish auth layer')
+  await step($, undefined, 'low')
+  const [run] = lines(seen.files)
+  expect(run).toMatchObject({
+    event: 'run',
+    session: SESSION_ID,
+    project: '/work/site',
+    rating: 'complex',
+    modelBefore: 'claude-sonnet-5-5',
+    modelAfter: 'opus',
+    choice: 'Switch to opus',
+    effortBefore: 'low',
+    effortAfter: 'medium',
+  })
+  expect(String(run?.at).slice(0, 10)).toBe(new Date().toISOString().slice(0, 10))
+  expect(seen.files[LOG_FILE]).not.toContain('zebrafish')
+})
+
+test('after /resume the effort still held is logged again, to the file the new session reads', async ($, on) => {
+  const seen = engine(on, { rating: 'simple', answer: 'Keep model, effort low' })
+
+  await submit($, 'What does this flag do?')
+  await step($, undefined, 'high')
+  await $.session.end({ reason: 'resume', sessionId: SESSION_ID, resume: { id: 'next' } })
+  await step($, undefined, 'high')
+  await step($, undefined, 'high')
+  const efforts = lines(seen.files).filter(l => l.event === 'effort')
+  expect(efforts.map(l => l.rating)).toEqual(['simple', 'simple'])
+})
+
+test('a raise is logged too', async ($, on) => {
+  const seen = engine(on, { answer: 'Keep claude-sonnet-5-5' })
+
+  await submit($, 'Redesign the auth layer')
+  await step($, undefined, 'low')
+  expect(lines(seen.files).filter(l => l.event === 'effort')).toMatchObject([{ effortBefore: 'low', effortAfter: 'medium' }])
+})
+
+test('a Run in hand-off is logged', async ($, on) => {
+  const seen = engine(on, { turns: 3, surfaces: ['desktop'] })
+  await armHandOff($)
+  await submit($, 'Add a zebrafish page')
+  expect(lines(seen.files)).toMatchObject([{ event: 'hand-off', choice: 'Run in: New session' }])
+})
+
+test('lowering effort logs an effort line, once', async ($, on) => {
+  const seen = engine(on, { rating: 'simple', answer: 'Keep model, effort low' })
+
+  await submit($, 'What does this flag do?')
+  await step($, undefined, 'high')
+  await step($, undefined, 'high')
+  const efforts = lines(seen.files).filter(l => l.event === 'effort')
+  expect(efforts.length).toBe(1)
+  expect(efforts[0]).toMatchObject({ effortBefore: 'high', effortAfter: 'low', session: SESSION_ID })
+})
+
+test('a failed rating is still logged', async ($, on) => {
+  const seen = engine(on, { rating: undefined })
+
+  await submit($, 'Do a thing')
+  expect(lines(seen.files)).toMatchObject([{ event: 'run', choice: 'rating failed' }])
+})
+
+test('/triage-stats session counts only what this session logged, and names its file', async ($, on) => {
+  const other = { rating: 'complex', from: 'claude-sonnet-5-5', to: 'opus', chose: 'Switch to opus', id: 'elsewhere' }
+  const seen = engine(on, { answer: 'Keep claude-sonnet-5-5', store: { decisions: [other] } })
+
+  await submit($, 'Redesign the auth layer')
+  const { text } = await command($, 'triage-stats', 'session')
+  expect(text).toContain('1 decision logged in this session')
+  expect(text).toContain(LOG_FILE)
+  expect(JSON.stringify(seen.store)).not.toContain(SESSION_ID)
+})
+
+test('/triage-stats today counts only entries logged today, by local date', async ($, on) => {
+  const base = { rating: 'complex', from: 'claude-sonnet-5-5', to: 'opus', chose: 'Switch to opus' }
+  const old = new Date(Date.now() - 3 * 86_400_000).toISOString()
+  engine(on, { turns: 3, store: { decisions: [{ ...base, ts: new Date().toISOString() }, { ...base, ts: old }, base] } })
+
+  const { text } = await command($, 'triage-stats', 'today')
+  expect(text).toContain('1 decision logged today')
+})
+
+test('a new session brief is rated and logged without the brief', async ($, on) => {
+  const seen = engine(on, { model: 'claude-opus-5-5', rating: 'moderate', surfaces: ['desktop'], answer: 'Start it on sonnet' })
+
+  await start($, { prompt: 'Add a zebrafish page' })
+  expect(lines(seen.files)).toMatchObject([
+    { event: 'start_session', rating: 'moderate', modelBefore: 'claude-opus-5-5', modelAfter: 'sonnet', choice: 'Start it on sonnet' },
+  ])
+  expect(seen.files[LOG_FILE]).not.toContain('zebrafish')
+})
+
+test('with no HOME, as on native Windows, the run log sits under USERPROFILE', async ($, on) => {
+  const seen = engine(on, { answer: 'Keep claude-sonnet-5-5', env: { USERPROFILE: '/winhome/me' } })
+
+  await submit($, 'Redesign the auth layer')
+  expect(Object.keys(seen.files)).toEqual([`/winhome/me/.claude/prompt-triage/${SESSION_ID}.jsonl`])
+})
+
+test('effort is not added to an earlier line when the latest run line could not be written', async ($, on) => {
+  const seen = engine(on, { answer: ['Refine prompt', 'Keep claude-sonnet-5-5'], review: REVIEWED, failWrites: [2] })
+
+  await submit($, 'Redesign the auth layer')
+  await submit($, 'Redesign auth in api, web and admin')
+  await step($, undefined, 'medium')
+  const [held, ...rest] = lines(seen.files)
+  expect(rest).toEqual([])
+  expect(held).not.toHaveProperty('effortBefore')
 })

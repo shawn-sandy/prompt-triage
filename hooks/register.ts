@@ -26,6 +26,7 @@ import {
 import { COMPACT_WINDOW, compactAt400k, windowShare } from './lib/context.ts'
 import { decide, dropEffort, dropModel, endOverride, onModel, type Override, overrideLine, retarget, stepEffort, yieldToFallback } from './lib/override.ts'
 import { loadPicks, PICKER_KEYS, PICKERS, type Picks, REVIEWER, reviewer, shows } from './lib/pickers.ts'
+import { note, noteEffort, readRunLog } from './lib/run-log.ts'
 import { COMPACT_NUMBER, isoDate, kind, tally, usd } from './lib/stats.ts'
 
 // A band row: a cell between controls, wrapping to a second row where the band is too narrow for every pick's label.
@@ -383,6 +384,11 @@ export const register: Register = (on, options) => {
   let ran: ModelEffort | undefined
   // Set by a /clear, so the next prompt is rated as a first prompt even while the turn count still includes the cleared one's.
   let cleared = false
+  // The rating the run log's effort lines name, and the id of its run line while that waits for the first request's effort.
+  let ratedAs: Rating | undefined
+  let awaitingEffort: string | undefined
+  // Set by a /resume or /branch, which keep the override but move to another log file, so the held effort is logged there again.
+  let relogEffort = false
 
   // The Triage section of the band: Goal, Workflow and Scope pickers and Refine (or the result row after one), on the desktop the Run in picker,
   // and after the first prompt the status row, in one bordered box above whatever else draws the band; a survey holds the band alone.
@@ -608,7 +614,7 @@ export const register: Register = (on, options) => {
       name: 'triage-stats',
       description:
         'Show how often each rating led to a model switch, and what those sessions cost, how many prompts they had and how full their context got',
-      argumentHint: '[since YYYY-MM-DD]',
+      argumentHint: '[today | session | since YYYY-MM-DD]',
     })
     return next(e)
   })
@@ -616,10 +622,24 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'triage-stats' }, async ($, e) => {
     const args = e.args.trim()
     const since = args.match(/^since\s+(\S+)$/)?.[1]
-    if (args && (since === undefined || !isoDate(since))) return { text: 'Usage: /triage-stats [since YYYY-MM-DD]' }
-    // ISO dates order as text. An entry from before the date stamp has no `at` and is left out of a since tally.
+    if (args && args !== 'today' && args !== 'session' && (since === undefined || !isoDate(since)))
+      return { text: 'Usage: /triage-stats [today | session | since YYYY-MM-DD]' }
     const list = await decisions($)
-    return { text: tally(since === undefined ? list : list.filter(d => d.at !== undefined && d.at >= since), since) }
+    if (args === 'today') {
+      // The person's own day, so it reads `ts`; `at` is the UTC date, which can already be tomorrow.
+      const today = new Date().toDateString()
+      return { text: tally(list.filter(d => d.ts !== undefined && new Date(d.ts).toDateString() === today), 'today') }
+    }
+    if (args === 'session') {
+      // The store holds no session id, so this session's entries are the ones its run log names.
+      const file = await readRunLog($)
+      if (!file) return { text: 'The run log could not be located, so this session cannot be told apart.' }
+      const ids = new Set(file.lines.map(line => line.id))
+      return { text: `${tally(list.filter(d => d.id !== undefined && ids.has(d.id)), 'in this session')}\n\nRun log: ${file.path}` }
+    }
+    // ISO dates order as text. An entry from before the date stamp has no `at` and is left out of a since tally.
+    if (since === undefined) return { text: tally(list) }
+    return { text: tally(list.filter(d => d.at !== undefined && d.at >= since), `since ${since}`) }
   }).catch(() => ({ text: 'The decision log could not be read.' }))
 
   on('command.run', { command: 'refine-prompt' }, async ($, e) => {
@@ -652,7 +672,10 @@ export const register: Register = (on, options) => {
     if (handOff && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) {
       handOff = false
       $.ui.invalidate('ui.render')
-      if ((await $.session.surfaces()).includes('desktop')) return next({ ...e, context: [...(e.context ?? []), HANDOFF] })
+      if ((await $.session.surfaces()).includes('desktop')) {
+        await note($, { event: 'hand-off', choice: 'Run in: New session' })
+        return next({ ...e, context: [...(e.context ?? []), HANDOFF] })
+      }
       $.ui.toast('No desktop app attached; sent in this session')
     }
     if (e.turnId) return next(e)
@@ -667,14 +690,28 @@ export const register: Register = (on, options) => {
     tracked = undefined
     ran = undefined
 
+    ratedAs = undefined
+    awaitingEffort = undefined
     const rated = await choose($, e, !improved)
-    if (rated === undefined) return next(e)
+    if (rated === undefined) {
+      await note($, { event: 'run', choice: 'rating failed' })
+      return next(e)
+    }
     const { rating, current, answer, dismissed } = rated
+    ratedAs = rating
+    // The id ties the line to the store's entry, for /triage-stats session.
+    const id = crypto.randomUUID()
+    const run = async (modelBefore: string, modelAfter: string, choice: string) => {
+      await note($, { event: 'run', id, rating, modelBefore, modelAfter, choice })
+      awaitingEffort = id
+    }
     // Dismissing and handing off change nothing here, so they are logged as chosen and the prompt goes on. Refining is not logged:
     // the rewrite is rated and logged when it is sent, and one prompt should count once.
     if (dismissed || answer === NEW_SESSION) {
       const model = onModel(override, current)
-      tracked = await record($, { rating, from: model, to: model, chose: dismissed ? 'dismissed' : NEW_SESSION }, count.sent)
+      const chose = dismissed ? 'dismissed' : NEW_SESSION
+      tracked = await record($, { rating, from: model, to: model, chose }, count.sent, id)
+      await run(model, model, chose)
     }
     if (dismissed) return next(e)
     if (answer === NEW_SESSION) return next({ ...e, context: [...(e.context ?? []), HANDOFF] })
@@ -683,16 +720,22 @@ export const register: Register = (on, options) => {
       // Self-verification comes before more effort or a bigger model, so a strong rating asks for a check unless the person set the Goal.
       const stored = await (picks ??= loadPicks($))
       const reviewed = await improve($, e.text, STRONG.includes(rating) && stored.goal === 'auto' ? { ...stored, goal: 'check' } : stored)
-      if (reviewed !== undefined) return { drop: asLine(reviewed) }
+      if (reviewed !== undefined) {
+        // Held back, so no request follows; the store logs the rewrite when it is sent.
+        await note($, { event: 'run', rating, modelBefore: current, modelAfter: current, choice: REFINE })
+        return { drop: asLine(reviewed) }
+      }
       // No rewrite will come back to be rated, so this is the session's one entry.
       const model = onModel(override, current)
-      tracked = await record($, { rating, from: model, to: model, chose: REFINE }, count.sent)
+      tracked = await record($, { rating, from: model, to: model, chose: REFINE }, count.sent, id)
+      await run(model, model, REFINE)
       return next(e)
     }
 
     const decided = decide(override, rating, current, answer)
     if (decided.status) $.ui.status(overrideLine(override))
-    tracked = await record($, decided.entry, count.sent)
+    tracked = await record($, decided.entry, count.sent, id)
+    await run(decided.entry.from, decided.entry.to, decided.entry.chose)
     return next(e)
   }).catch(async ($, e, next) => {
     // A failure here never holds up the prompt. One that failed before `next` ran sends it here, so it is counted here too.
@@ -745,8 +788,11 @@ export const register: Register = (on, options) => {
   // /clear starts an empty conversation, so its next prompt is rated as a first prompt.
   on('session.end', ($, e, next) => {
     tracked = undefined
+    awaitingEffort = undefined
     ran = undefined
     cleared = e.reason === 'clear'
+    relogEffort = !cleared
+    if (cleared) ratedAs = undefined
     endCount(count, cleared)
     // The next first prompt after /clear is rated afresh, so the cleared conversation's override, effort and spent Refine offer
     // end here; a Keep on that prompt then runs the session's own model. /resume and /branch go on with the same work and keep them.
@@ -802,6 +848,16 @@ export const register: Register = (on, options) => {
     // Recorded after the mod's own change, so the entry holds what the request ran at, not what the session asked for.
     const sent = change ? effort : e.effort
     ran = typeof sent === 'string' ? sent : undefined
+    if (awaitingEffort) {
+      const id = awaitingEffort
+      awaitingEffort = undefined
+      await noteEffort($, id, e.effort, sent)
+    }
+    // Logged when the status line first says so, not on every request it holds.
+    if (change && (show || relogEffort)) {
+      relogEffort = false
+      await note($, { event: 'effort', rating: ratedAs, model: model ?? e.model, effortBefore: e.effort, effortAfter: effort })
+    }
     return yield* next({ ...e, ...(model ? { model } : {}), ...(change ? { effort } : {}) })
   })
 
@@ -837,6 +893,10 @@ export const register: Register = (on, options) => {
       .ask(`Claude is starting a new session. ${why}It would run on ${current}. Which model?`, { header: 'New session', options })
       .catch(() => undefined)
     const picked = cheaper.find(alias => answer === label(alias)) ?? cheaper.find(alias => alias === pickedModel(answer))
+    // The brief is prompt text, so only the rating and the models are logged.
+    // An offered label is logged as is; typed text goes through chosen(), which never keeps it.
+    const choice = answer === undefined ? 'dismissed' : options.includes(answer) ? answer : chosen(answer, current)
+    await note($, { event: 'start_session', rating: rated?.rating, modelBefore: current, modelAfter: picked ?? current, choice })
     // Not logged: the decision log tallies this session's own model, and /triage-stats would count the new session's as a switch here.
     return next(picked ? { ...e, model: picked } : e)
   })

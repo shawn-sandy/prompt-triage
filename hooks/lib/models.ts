@@ -49,8 +49,8 @@ export const HANDOFF =
   'redo your reading. Do not do the task here.'
 
 /**
- * One logged decision: the rating, the main-loop model before and after, and the option chosen. `id` is random and links to nothing
- * (not the session id, which names the transcript file); it lets a later turn find the entry. `cost` is US dollars spent since the decision,
+ * One logged decision: the rating, the main-loop model before and after, and the option chosen. `id` is random, not the session id (which names the
+ * transcript file); the session's run log holds both, so /triage-stats session can match them, and it lets a later turn find the entry. `cost` is US dollars spent since the decision,
  * `prompts` the prompts sent since it, `ctx` the context window's percent used at the latest turn's end, and `effort` the effort level
  * the latest main-loop request ran at. `at` is the UTC date (YYYY-MM-DD) the decision was logged, so /triage-stats can split a tally at a release.
  */
@@ -69,6 +69,8 @@ export type Decision = {
   tokens?: number
   effort?: ModelEffort
   at?: string
+  /** When it was logged, as a full ISO timestamp, so /triage-stats today can compare the person's own day. */
+  ts?: string
 }
 /** The figures a turn records on a decision's entry. */
 export type Spend = Pick<Decision, 'cost' | 'prompts' | 'ctx' | 'tokens' | 'effort'>

@@ -25,15 +25,15 @@ const leftOut = (n: number, why: string) => `${n} session${n === 1 ? '' : 's'} h
  * The log as a markdown tally: for each rating, how many sessions it rated, how many of those switched model, and of the switches
  * how many went up to a pricier tier and how many down to a cheaper one (by RANK; a pair the mod cannot rank counts as neither).
  */
-export function tally(list: Decision[], since?: string): string {
+export function tally(list: Decision[], scope?: string): string {
   if (!list.length)
-    return since ? `No decisions logged since ${since}.` : 'No decisions logged yet. The mod logs one each time it rates a first prompt.'
+    return scope ? `No decisions logged ${scope}.` : 'No decisions logged yet. The mod logs one each time it rates a first prompt.'
   const rows = (Object.keys(SUGGEST) as Rating[]).map(rating => {
     const of = list.filter(d => d.rating === rating)
     const switched = of.filter(d => direction(d) !== 0)
     return `| ${rating} | ${of.length} | ${switched.length} | ${switched.filter(d => direction(d) === 1).length} | ${switched.filter(d => direction(d) === -1).length} |`
   })
-  const counts = `${list.length} decision${list.length === 1 ? '' : 's'} logged${since ? ` since ${since}` : ''} (the newest ${LOG_CAP} are kept).\n\n| Rating | Rated | Switched model | Up (pricier) | Down (cheaper) |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`
+  const counts = `${list.length} decision${list.length === 1 ? '' : 's'} logged${scope ? ` ${scope}` : ''} (the newest ${LOG_CAP} are kept).\n\n| Rating | Rated | Switched model | Up (pricier) | Down (cheaper) |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`
   const tables: string[] = []
   const costed = list.filter(d => typeof d.cost === 'number')
   if (costed.length) {
