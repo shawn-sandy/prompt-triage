@@ -37,6 +37,8 @@ type Setup = {
   draft?: string
   /** The environment variables the mod reads; `HOME` alone when not given. */
   env?: Record<string, string>
+  /** Which `$.fs.write` calls reject, counted from 1. */
+  failWrites?: number[]
   /** What the mod's store holds at the start. */
   store?: Record<string, unknown>
   /** Every store write fails, as a full store would. */
@@ -164,7 +166,9 @@ function engine(on: On, s: Setup) {
   on('env.get', (_$, e) => ({ value: (s.env ?? { HOME: '/home/me' })[e.name] }))
   on('session.root', () => ({ value: '/work/site' }))
   on('fs.read', (_$, e) => ({ value: files[e.path] ?? '' }))
+  let fileWrites = 0
   on('fs.write', (_$, e) => {
+    if (s.failWrites?.includes(++fileWrites)) throw new Error('disk full')
     files[e.path] = e.text
     return { value: undefined }
   })
@@ -3587,4 +3591,15 @@ test('with no HOME, as on native Windows, the run log sits under USERPROFILE', a
 
   await submit($, 'Redesign the auth layer')
   expect(Object.keys(seen.files)).toEqual([`/winhome/me/.claude/prompt-triage/${SESSION_ID}.jsonl`])
+})
+
+test('effort is not added to an earlier line when the latest run line could not be written', async ($, on) => {
+  const seen = engine(on, { answer: ['Refine prompt', 'Keep claude-sonnet-5-5'], review: REVIEWED, failWrites: [2] })
+
+  await submit($, 'Redesign the auth layer')
+  await submit($, 'Redesign auth in api, web and admin')
+  await step($, undefined, 'medium')
+  const [held, ...rest] = lines(seen.files)
+  expect(rest).toEqual([])
+  expect(held).not.toHaveProperty('effortBefore')
 })

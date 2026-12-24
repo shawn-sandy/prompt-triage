@@ -53,10 +53,10 @@ export async function note($: EngineInterface, entry: Record<string, unknown>): 
   }
 }
 
-/** Adds what the first request after a rating ran at to that rating's line, the latest `run` one. */
-export async function noteEffort($: EngineInterface, effortBefore: unknown, effortAfter: unknown): Promise<void> {
-  await rewrite($, lines => {
-    const at = lines.map(line => line.event).lastIndexOf('run')
-    return lines.map((line, i) => (i === at ? { ...line, effortBefore, effortAfter } : line))
-  })
+/**
+ * Adds what the first request after a rating ran at to the line with that decision id. Matched by id, not position: where that
+ * line could not be written, an earlier prompt's line must not take this one's effort.
+ */
+export async function noteEffort($: EngineInterface, id: string, effortBefore: unknown, effortAfter: unknown): Promise<void> {
+  await rewrite($, lines => lines.map(line => (line.id === id ? { ...line, effortBefore, effortAfter } : line)))
 }

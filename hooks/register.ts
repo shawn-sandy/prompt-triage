@@ -384,9 +384,9 @@ export const register: Register = (on, options) => {
   let ran: ModelEffort | undefined
   // Set by a /clear, so the next prompt is rated as a first prompt even while the turn count still includes the cleared one's.
   let cleared = false
-  // The rating the run log's effort lines name, and whether its run line still waits for the first request's effort.
+  // The rating the run log's effort lines name, and the id of its run line while that waits for the first request's effort.
   let ratedAs: Rating | undefined
-  let awaitingEffort = false
+  let awaitingEffort: string | undefined
   // Set by a /resume or /branch, which keep the override but move to another log file, so the held effort is logged there again.
   let relogEffort = false
 
@@ -691,7 +691,7 @@ export const register: Register = (on, options) => {
     ran = undefined
 
     ratedAs = undefined
-    awaitingEffort = false
+    awaitingEffort = undefined
     const rated = await choose($, e, !improved)
     if (rated === undefined) {
       await note($, { event: 'run', choice: 'rating failed' })
@@ -703,7 +703,7 @@ export const register: Register = (on, options) => {
     const id = crypto.randomUUID()
     const run = async (modelBefore: string, modelAfter: string, choice: string) => {
       await note($, { event: 'run', id, rating, modelBefore, modelAfter, choice })
-      awaitingEffort = true
+      awaitingEffort = id
     }
     // Dismissing and handing off change nothing here, so they are logged as chosen and the prompt goes on. Refining is not logged:
     // the rewrite is rated and logged when it is sent, and one prompt should count once.
@@ -788,7 +788,7 @@ export const register: Register = (on, options) => {
   // /clear starts an empty conversation, so its next prompt is rated as a first prompt.
   on('session.end', ($, e, next) => {
     tracked = undefined
-    awaitingEffort = false
+    awaitingEffort = undefined
     ran = undefined
     cleared = e.reason === 'clear'
     relogEffort = !cleared
@@ -849,8 +849,9 @@ export const register: Register = (on, options) => {
     const sent = change ? effort : e.effort
     ran = typeof sent === 'string' ? sent : undefined
     if (awaitingEffort) {
-      awaitingEffort = false
-      await noteEffort($, e.effort, sent)
+      const id = awaitingEffort
+      awaitingEffort = undefined
+      await noteEffort($, id, e.effort, sent)
     }
     // Logged when the status line first says so, not on every request it holds.
     if (change && (show || relogEffort)) {

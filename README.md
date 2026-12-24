@@ -199,8 +199,8 @@ cheaper one. That is the first record of whether a suggestion is ever taken,
 so the question of whether the rating call pays for itself can be answered
 from a count rather than from arithmetic.
 
-Each entry also carries a random `id`, which links to nothing outside the
-log, the UTC date it was logged as `at` (`YYYY-MM-DD`), and, once the session has spent anything, its `cost`: the US dollars the
+Each entry also carries a random `id`, which also appears on that
+decision's line in the session's [run log](#checking-runs-the-run-log-and-triage-stats), the UTC date it was logged as `at` (`YYYY-MM-DD`), and, once the session has spent anything, its `cost`: the US dollars the
 session spent after the decision was logged, as `/cost` totals them, so the
 rating call itself is left out. The figure is updated at the end of each
 main-loop turn; subagent turns do not write it. When at least one entry has a
@@ -606,8 +606,9 @@ list of at most 200 entries each holding the rating, the main-loop model
 before and after, the option chosen, a random id, the UTC date it was logged,
 the session's cost in US dollars, the prompts sent since the decision, the
 context percent used and the effort level of the latest main-loop request.
-The id is made by the mod and is not the session id, so the store points at no
-transcript. Each entry also holds the full time it was logged, as `ts`. No
+The id is made by the mod and is not the session id. The store alone points at
+no transcript, but the run log holds both ids, so anyone who can read both can
+tell which session a decision came from. Each entry also holds the full time it was logged, as `ts`. No
 prompt text is logged. `/triage-stats` reads it; nothing else does.
 
 The mod also writes one file per session, the
