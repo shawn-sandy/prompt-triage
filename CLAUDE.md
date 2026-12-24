@@ -18,7 +18,8 @@ by an interactive session, so a fresh clone, a new worktree and CI have none.
 Read the interface reference before changing a UI render hook or any `$.ui` call.
 
 The official reference was read on 2026-11-08. It covers the CLI and Desktop app as of v2.1.290 and the VS Code
-extension as of v2.1.299. Version-gated entries say "requires v2.1.xxx" on the official reference.
+extension as of v2.1.299. The hook time limits below were read on
+2026-12-23. Version-gated entries say "requires v2.1.xxx" on the official reference.
 
 ### Events worth knowing (confirmed on the official reference)
 
@@ -47,8 +48,9 @@ extension as of v2.1.299. Version-gated entries say "requires v2.1.xxx" on the o
 
 ### Limits worth knowing (confirmed on the official reference)
 
-A hook gets 10 seconds per event (50 ms for `prompt.edit`), not counting time inside `next` or a
-mods API call other than `$.clock.sleep`. A `.catch` handler gets 1 second. `$.ui.toast` shows
+A hook gets 40 seconds per event on v2.1.339 or later and 10 on earlier releases (50 ms for
+`prompt.edit`), not counting time inside `next` or a mods API call other than `$.clock.sleep`. A
+`.catch` handler gets 15 seconds on v2.1.339 or later and 1 on earlier ones. `$.ui.toast` shows
 for 4 seconds. One `claude plugin test` test gets 5 seconds.
 
 ### Not confirmed by the official reference
@@ -68,6 +70,11 @@ before changing a rating, a model suggestion or an effort minimum.
 
 - [Models overview](https://platform.claude.com/docs/en/models/overview): the current lineup,
   model IDs, default effort for each model, context windows and pricing.
+- [Prompting Claude Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6):
+  how to write a prompt for the model the mod suggests for big jobs.
+- [Getting the most out of Opus 5.6](https://claude.dev/blog/getting-the-most-out-of-opus-5-6/)
+  (Addy Osmani, claude.dev blog, 2026-12-21): when to stay on Opus 5.6 and when to use Fable 5.2,
+  and stating outcomes and checks, which the Goal picks follow. A blog post, not docs.
 - [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model):
   the criteria, two ways to pick a starting model, and why tuning effort is often a better
   lever than switching models.
@@ -89,16 +96,17 @@ claude plugin validate .       # CI runs this form; --strict is stricter
 claude plugin test .           # runs hooks/register.test.ts
 node scripts/eval-rating.mjs   # scores the rating rubric; --baseline scores bare labels
 node scripts/eval-rating.mjs --runs 3   # the mean of 3 runs; one run varies by a few cases
-node scripts/eval-refine.mjs   # checks the refine reviewer asks nothing the agent can find itself; --runs N
+node scripts/eval-refine.mjs   # scores the refine reviewer's questions and pick rewrites; --runs N, --self-check
 node scripts/check-child-model.mjs <session-id> sonnet   # a started session ran on the model it was given; see the verify skill
 ```
 
-The eval makes 168 `claude -p --model haiku` calls per run. One run of the unchanged rubric has
+The eval makes 176 `claude -p --model haiku` calls per run. One run of the unchanged rubric has
 scored `complex` anywhere from 32/40 to 36/40, so compare rubric changes on the mean of several
 runs. It needs Node 24, a signed-in `claude` and
 network access to api.anthropic.com; in a sandbox, a timeout means that host is blocked. It
 imports `RATER` and `parseRating` from `hooks/register.ts`, so both must stay exported.
-`eval-refine.mjs` makes one call per case per run and imports `REVIEWER`, which the test file imports too.
+`eval-refine.mjs` makes one call per case per run and imports `reviewer` from `hooks/lib/pickers.ts`;
+`--self-check` runs only the known-bad replies, with no model call.
 
 `/reload-plugins` reloads plugins from the prompt.
 

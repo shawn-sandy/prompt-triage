@@ -169,5 +169,13 @@
   { "expected": "moderate", "prompt": "Add an index on orders(customer_id, created_at) in a new migration and update the query in src/orders/list.ts to use it. Done when the existing orders tests pass." },
   { "expected": "moderate", "prompt": "Rename the column users.fullname to users.full_name: write the migration and update the three queries in src/users/repo.ts that use it." },
   { "expected": "moderate", "prompt": "Memoize formatCurrency in src/utils/money.ts with a Map keyed by currency and amount, and add a test that a second call with the same arguments hits the cache." },
-  { "expected": "moderate", "prompt": "Replace moment with date-fns in src/utils/dates.ts. It has six exported functions, and dates.test.ts must still pass unchanged." }
+  { "expected": "moderate", "prompt": "Replace moment with date-fns in src/utils/dates.ts. It has six exported functions, and dates.test.ts must still pass unchanged." },
+  { "expected": "complex", "prompt": "Write a blueprint for adding team accounts across the API, the web app and billing" },
+  { "expected": "complex", "prompt": "Create an implementation blueprint for moving our notifications to a queue, with verified steps and acceptance criteria" },
+  { "expected": "complex", "prompt": "Build the whole blueprint in docs/plans/2026-12-23-opus-5-6-tuning-blueprint.md" },
+  { "expected": "complex", "prompt": "Implement every phase of docs/plans/add-offline-sync-blueprint.md, ticking each step as its check passes" },
+  { "expected": "moderate", "prompt": "Write a short brief for adding a dark mode toggle to the settings page" },
+  { "expected": "moderate", "prompt": "Draft an implementation brief for showing the last login time on the profile page" },
+  { "expected": "moderate", "prompt": "Build step 3 of docs/plans/add-offline-sync-blueprint.md: the retry wrapper in src/sync.ts" },
+  { "expected": "moderate", "prompt": "Implement the brief in docs/briefs/add-export-button.md, a CSV export button on the reports table" }
 ]

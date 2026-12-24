@@ -4,7 +4,8 @@ import { FLOOR, LEVELS, LOW_EFFORT, chosen, familyOf, keep, pickedModel, type De
 /**
  * The main loop's model and effort override, and the status line that names it. Changed only by the functions below.
  * `model` is the model the person picked; undefined leaves the session's own. `from` is the session's model the switch left, and
- * `sendAs` the picked model's full id, read once off the first main-loop request that named it, for retarget(). `effort` is the least effort the
+ * `sendAs` the picked model's full id, read once off the first main-loop request that named it, for retarget(), and `seen` the
+ * model the first request after the switch came in on. `effort` is the least effort the
  * main loop runs at, or with `exact` the effort it runs at; undefined leaves the session's own. `running` and `raised` are the status
  * line's parts: the model override, and the effort once a request was changed.
  */
@@ -12,6 +13,7 @@ export type Override = {
   model?: string
   from?: string
   sendAs?: string
+  seen?: { turnId: string; model: string }
   running?: string
   effort?: ModelEffort
   exact: boolean
@@ -42,7 +44,7 @@ export function decide(o: Override, rating: Rating, current: string, answer: str
   if (picked) {
     o.model = picked
     o.from = current
-    o.sendAs = undefined
+    o.sendAs = o.seen = undefined
     // The app already prefixes the plugin's name; name the session's model too, since its picker still shows it.
     o.running = `running ${picked}, not ${current}`
     status = true
@@ -63,9 +65,23 @@ export function stepEffort(o: Override, level: TurnStepInput['effort']): { chang
   return { change, show }
 }
 
+/**
+ * Ends the model override once a main-loop request comes in on another model than its turn's first one did: a safety fallback
+ * retries within the turn, and overriding would send it straight back to the model that blocked it. True when it ended. No event
+ * reports that fallback, so the change is the only sign. A later turn that starts on another model (a command's own `model`, the
+ * model picker, a resumed conversation) is not one, and keeps the override.
+ */
+export function yieldToFallback(o: Override, turnId: string, incoming: string): boolean {
+  if (o.model === undefined) return false
+  if (o.seen?.turnId !== turnId) o.seen = { turnId, model: incoming }
+  if (o.seen.model === incoming) return false
+  dropModel(o)
+  return true
+}
+
 /** The person's own /model: the model override ends, any effort override stays. */
 export function dropModel(o: Override): void {
-  o.model = o.running = o.from = o.sendAs = undefined
+  o.model = o.running = o.from = o.sendAs = o.seen = undefined
 }
 
 /** The person's own /effort: the effort override ends, any model override stays. */

@@ -36,8 +36,19 @@ export const PICKERS = {
       // BP "Give Claude a check to run"
       check: [
         'Add a check',
-        'End the rewrite with what done looks like and a check the agent can run (a test file, a build exit code, a linter, a screenshot ' +
+        'State in the rewrite the outcome wanted and how it will be judged, and leave the method open unless the person gave one. ' +
+          'End the rewrite with what done looks like and a check the agent can run (a test file, a build exit code, a linter, a screenshot ' +
           'next to a mockup), and ask for the command and its output as evidence; when only the person knows the check, ask for it.',
+      ],
+      quick: [
+        'Quick check',
+        'In the rewrite, ask to run the tests for what changed once and the full test suite once at the end, ' +
+          'with no benchmarks and no re-running tests that already pass.',
+      ],
+      second: [
+        'Second pass',
+        'In the rewrite, ask to treat the first result as a draft, have a fresh subagent critique it, then fix the worst problems, ' +
+          'two rounds at most, and end by saying what is still weak or unchecked. Write it as plain sentences, not a numbered list of steps.',
       ],
       off: ['Off', 'Skip the goal and done-criteria checks: report neither as missing and add neither to the rewrite.'],
     },
@@ -47,7 +58,11 @@ export const PICKERS = {
     options: {
       written: ['As written', ''],
       // PBP "Overeagerness"
-      minimal: ['Minimal', 'Add a line limiting the change to what was asked: no extra files, abstractions or refactors.'],
+      minimal: [
+        'Minimal',
+        'Add to the rewrite: change only what was asked, with no extra files, abstractions or refactors; ' +
+          'list any other work worth doing at the end, and leave it undone.',
+      ],
       // BP "Write a specific prompt" ("be ambitious")
       ambitious: [
         'Ambitious',

@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { REVIEWER, decide, dropModel, endOverride, retarget } from './register'
 import * as mod from './register'
+import { HANDOFF } from './lib/models.ts'
 import { COMPACT_WINDOW, compactAt400k, windowShare } from './lib/context.ts'
 import type { Engine } from 'claude-code/testing'
 import type {
@@ -302,11 +303,11 @@ async function command($: Engine, name: string, args = '') {
 }
 
 /** Runs one model request of the main loop, or of a subagent's. */
-async function step($: Engine, agentId?: string, effort?: TurnStepInput['effort']) {
+async function step($: Engine, agentId?: string, effort?: TurnStepInput['effort'], model = 'claude-sonnet-5-5', turnId = 't1') {
   const stream = $.turn.step({
-    turnId: 't1',
+    turnId,
     index: 0,
-    model: 'claude-sonnet-5-5',
+    model,
     messageCount: 1,
     ...(agentId ? { agentId } : {}),
     ...(effort !== undefined ? { effort } : {}),
@@ -363,16 +364,6 @@ test('free text that turns a model down switches nothing', async ($, on) => {
   await step($)
   expect(seen.steps[0]?.model).toBe('claude-sonnet-5-5')
   expect(seen.status).toEqual([])
-})
-
-test('a complex prompt on a model above opus is not offered a step down', async ($, on) => {
-  const seen = engine(on, { model: 'claude-fable-5-1', answer: 'Switch to opus (medium effort or higher)' })
-
-  await submit($, 'Redesign the auth layer')
-  expect(seen.asked).toEqual([])
-  await step($, undefined, 'low')
-  expect(seen.steps[0]?.model).toBe('claude-sonnet-5-5')
-  expect(seen.steps[0]?.effort).toBe('medium')
 })
 
 test('a later prompt in the session is not checked', async ($, on) => {
@@ -694,14 +685,25 @@ test('a complex prompt raises main-loop effort below medium, and leaves the rest
   expect(seen.status.at(-1)).toBe('effort raised to medium')
 })
 
-test('a moderate prompt raises effort to medium even when nothing is asked', async ($, on) => {
+test('low effort set by hand survives a moderate prompt', async ($, on) => {
   const seen = engine(on, { rating: 'moderate', model: 'claude-sonnet-5-5' })
 
   await submit($, 'Rename this function')
   expect(seen.asked).toEqual([])
   await step($, undefined, 'low')
-  expect(seen.steps[0]?.effort).toBe('medium')
+  expect(seen.steps[0]?.effort).toBe('low')
+  expect(seen.status).toEqual([])
 })
+
+for (const rating of ['complex', 'long-running']) {
+  test(`low effort is raised to medium on a ${rating} prompt`, async ($, on) => {
+    const seen = engine(on, { rating, model: 'claude-opus-5-6', answer: 'Keep claude-opus-5-6' })
+
+    await submit($, 'Redesign the auth layer')
+    await step($, undefined, 'low')
+    expect(seen.steps[0]?.effort).toBe('medium')
+  })
+}
 
 test('a simple prompt leaves effort alone', async ($, on) => {
   const seen = engine(on, { rating: 'simple', answer: 'Keep claude-sonnet-5-5' })
@@ -862,15 +864,17 @@ for (const [how, rating] of [
   })
 }
 
-for (const model of ['claude-mythos-5-1', 'Default (recommended)']) {
-  test(`a complex prompt on ${model} is not offered opus`, async ($, on) => {
-    const seen = engine(on, { model, surfaces: ['desktop'], answer: `Keep ${model}` })
+for (const rating of ['complex', 'long-running']) {
+  for (const surfaces of [['terminal'], ['desktop']] as const) {
+    test(`a ${rating} prompt on a model the mod cannot rank is offered no switch (${surfaces[0]})`, async ($, on) => {
+      const seen = engine(on, { rating, model: 'Default (recommended)', surfaces: [...surfaces], answer: 'Keep Default (recommended)' })
 
-    await submit($, 'Redesign the auth layer')
-    expect(seen.asked.flat()).not.toContain('Switch to opus (medium effort or higher)')
-    await step($)
-    expect(seen.steps[0]?.model).toBe('claude-sonnet-5-5')
-  })
+      await submit($, 'Redesign the auth layer')
+      expect(seen.asked.flat().filter(o => o.startsWith('Switch to'))).toEqual([])
+      await step($)
+      expect(seen.steps[0]?.model).toBe('claude-sonnet-5-5')
+    })
+  }
 }
 
 test('"use fable" under "Other" routes main-loop requests to fable', async ($, on) => {
@@ -883,42 +887,78 @@ test('"use fable" under "Other" routes main-loop requests to fable', async ($, o
   expect(seen.status).toEqual(['running fable, not claude-sonnet-5-5'])
 })
 
-test('a long-running prompt on opus offers fable, and a new session in the desktop app', async ($, on) => {
-  const seen = engine(on, { rating: 'long-running', model: 'claude-opus-5-5', surfaces: ['desktop'], answer: 'Switch to fable' })
+const TRIGGER = 'Fable is worth it only for more than a day unattended, one lead managing many agents, or a job opus already fell short on at higher effort.'
+const OPUS = 'Switch to opus (medium effort or higher)'
+const MIGRATE = 'Migrate the whole codebase from Express to Fastify'
 
-  await submit($, 'Migrate the whole codebase from Express to Fastify')
-  expect(seen.asked).toEqual([['Switch to fable', 'Keep claude-opus-5-5', 'Open in a new session', 'Refine prompt']])
+test('a long-running prompt on opus offers to keep it first and fable second, and says when fable is worth it', async ($, on) => {
+  const seen = engine(on, { rating: 'long-running', model: 'claude-opus-5-6', surfaces: ['desktop'], answer: 'Switch to fable' })
+
+  await submit($, MIGRATE)
+  expect(seen.asked).toEqual([['Keep claude-opus-5-6', 'Switch to fable', 'Open in a new session', 'Refine prompt']])
   expect(seen.questions[0]).toContain('Rated long-running')
+  expect(seen.questions[0]).toContain(TRIGGER)
   await step($, undefined, 'medium')
   expect(seen.steps[0]?.model).toBe('fable')
 })
 
-test('a long-running prompt on sonnet offers opus as a step down from fable', async ($, on) => {
-  const seen = engine(on, { rating: 'long-running', model: 'claude-sonnet-5-5', answer: 'Switch to opus (medium effort or higher)' })
+test('a long-running prompt on opus offers to keep it first and fable second in the terminal too', async ($, on) => {
+  const seen = engine(on, { rating: 'long-running', model: 'claude-opus-5-6', answer: 'Keep claude-opus-5-6' })
 
-  await submit($, 'Migrate the whole codebase from Express to Fastify')
-  expect(seen.asked).toEqual([['Switch to fable', 'Switch to opus (medium effort or higher)', 'Keep claude-sonnet-5-5', 'Refine prompt']])
-  await step($, undefined, 'medium')
-  expect(seen.steps[0]?.model).toBe('opus')
+  await submit($, MIGRATE)
+  expect(seen.asked).toEqual([['Keep claude-opus-5-6', 'Switch to fable', 'Refine prompt']])
 })
 
-test('a complex prompt on sonnet offers no step down, since opus is already the suggestion', async ($, on) => {
-  const seen = engine(on, { rating: 'complex', model: 'claude-sonnet-5-5', answer: 'Keep claude-sonnet-5-5' })
+for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-6']) {
+  for (const surfaces of [['terminal'], ['desktop']] as const) {
+    test(`a long-running prompt on ${model} offers opus, then fable (${surfaces[0]})`, async ($, on) => {
+      const seen = engine(on, { rating: 'long-running', model, surfaces: [...surfaces], answer: OPUS })
+
+      await submit($, MIGRATE)
+      // Four options at most, so on the desktop the new session takes Refine prompt's place.
+      const last = surfaces[0] === 'desktop' ? 'Open in a new session' : 'Refine prompt'
+      expect(seen.asked).toEqual([[OPUS, 'Switch to fable', `Keep ${model}`, last]])
+      expect(seen.questions[0]).toContain(TRIGGER)
+      await step($, undefined, 'medium')
+      expect(seen.steps[0]?.model).toBe('opus')
+    })
+  }
+}
+
+test('a complex prompt on sonnet offers opus alone, with no word about fable', async ($, on) => {
+  const seen = engine(on, { rating: 'complex', model: 'claude-sonnet-5-6', answer: 'Keep claude-sonnet-5-6' })
 
   await submit($, 'Redesign the auth layer')
-  expect(seen.asked).toEqual([['Switch to opus (medium effort or higher)', 'Keep claude-sonnet-5-5', 'Refine prompt']])
+  expect(seen.asked).toEqual([[OPUS, 'Keep claude-sonnet-5-6', 'Refine prompt']])
+  expect(seen.questions[0]).not.toContain(TRIGGER)
 })
 
-for (const model of ['claude-fable-5-1', 'claude-mythos-5-1']) {
-  test(`a long-running prompt on ${model} offers no switch`, async ($, on) => {
-    const seen = engine(on, { rating: 'long-running', model, answer: 'Switch to fable' })
+for (const model of ['claude-fable-5-2', 'claude-mythos-5-1']) {
+  for (const rating of ['complex', 'long-running']) {
+    for (const surfaces of [['terminal'], ['desktop']] as const) {
+      test(`a ${rating} prompt on ${model} offers opus, then keeping it (${surfaces[0]})`, async ($, on) => {
+        const seen = engine(on, { rating, model, surfaces: [...surfaces], answer: OPUS })
 
-    await submit($, 'Migrate the whole codebase from Express to Fastify')
-    expect(seen.asked.flat()).not.toContain('Switch to fable')
-    await step($)
-    expect(seen.steps[0]?.model).toBe('claude-sonnet-5-5')
-  })
+        await submit($, MIGRATE)
+        expect(seen.asked[0]?.slice(0, 2)).toEqual([OPUS, `Keep ${model}`])
+        expect(seen.asked[0]).not.toContain('Switch to fable')
+        expect(seen.questions[0]).toContain(TRIGGER)
+        await step($, undefined, 'medium')
+        expect(seen.steps[0]?.model).toBe('opus')
+      })
+    }
+  }
 }
+
+test('keeping fable changes nothing', async ($, on) => {
+  const seen = engine(on, { rating: 'complex', model: 'claude-fable-5-2', answer: 'Keep claude-fable-5-2' })
+
+  await submit($, 'Redesign the auth layer')
+  await step($, undefined, 'high')
+  expect(seen.steps[0]?.model).toBe('claude-sonnet-5-5')
+  expect(seen.steps[0]?.effort).toBe('high')
+  expect(seen.status).toEqual([])
+})
 
 test('a long-running prompt raises main-loop effort to medium', async ($, on) => {
   const seen = engine(on, { rating: 'long-running', model: 'claude-opus-5-5', answer: 'Keep claude-opus-5-5' })
@@ -1199,7 +1239,7 @@ test('a stored pick that is not an option falls back to its default', async ($, 
 test('every pick changes the reviewer instructions, and the defaults add none', async ($, on) => {
   const seen = engine(on, { draft: LONG, review: Array(20).fill(REVIEWED) })
   const ui = await band($)
-  const options = { goal: ['check', 'off'], workflow: ['plan', 'interview', 'test'], scope: ['minimal', 'ambitious'] }
+  const options = { goal: ['check', 'quick', 'second', 'off'], workflow: ['plan', 'interview', 'test'], scope: ['minimal', 'ambitious'] }
 
   await refine(ui)
   await ui.press({ key: 'done' })
@@ -2307,14 +2347,6 @@ test('a suggestion two tiers above the current model says so, and states no pric
   expect(seen.questions[0]).not.toContain('$')
 })
 
-test('a suggestion three tiers above the current model says three', async ($, on) => {
-  const seen = engine(on, { rating: 'long-running', model: 'claude-haiku-5-5', answer: 'Keep claude-haiku-5-5' })
-
-  await submit($, 'Migrate the whole codebase from Express to Fastify')
-  expect(seen.questions[0]).toMatch(/three tiers above your current model/)
-  expect(seen.questions[0]).not.toContain('$')
-})
-
 for (const [rating, model] of [
   ['complex', 'claude-sonnet-5-5'],
   ['moderate', 'claude-haiku-5-5'],
@@ -3328,4 +3360,104 @@ Average cost of a session after its decision, in US dollars:
 No session has a token reading yet. Sessions rated from this version on record their tokens at the end of each turn.
 
 Sessions differ in task, so this shows association, not cause.`)
+})
+
+// --- A moderate prompt with an image or a document attached suggests opus ---
+
+const attach = async ($: Engine, type: 'image' | 'audio' | 'document' | undefined) =>
+  await $.prompt.submit({
+    text: 'Make the settings page match this',
+    wait: false,
+    origin: { kind: 'composer' },
+    ...(type ? { attachments: [{ type }] } : {}),
+  })
+
+for (const [type, named] of [['image', 'an image'], ['document', 'a document']] as const) {
+  test(`a moderate prompt with ${named} suggests opus and says why`, async ($, on) => {
+    const seen = engine(on, { rating: 'moderate', model: 'claude-sonnet-5-6', answer: 'Switch to opus' })
+
+    await attach($, type)
+    expect(seen.asked).toEqual([['Switch to opus', 'Keep claude-sonnet-5-6', 'Refine prompt']])
+    expect(seen.questions[0]).toContain(`Opus is suggested because ${named} is attached.`)
+    await step($)
+    expect(seen.steps[0]?.model).toBe('opus')
+    expect((seen.store.decisions as Decision[])[0]?.chose).toBe('Switch to opus')
+  })
+}
+
+for (const type of ['audio', undefined] as const) {
+  test(`a moderate prompt with ${type ?? 'nothing'} attached still suggests sonnet`, async ($, on) => {
+    const seen = engine(on, { rating: 'moderate', model: 'claude-haiku-5-5', answer: 'Keep claude-haiku-5-5' })
+
+    await attach($, type)
+    expect(seen.asked[0]).toEqual(['Switch to sonnet', 'Keep claude-haiku-5-5', 'Refine prompt'])
+    expect(seen.questions[0]).not.toContain('attached')
+  })
+}
+
+test('a simple prompt with an image is unchanged', async ($, on) => {
+  const seen = engine(on, { rating: 'simple', model: 'claude-sonnet-5-6', answer: 'Keep claude-sonnet-5-6' })
+
+  await attach($, 'image')
+  expect(seen.asked[0]).toEqual(['Keep model, effort low', 'Switch to haiku', 'Keep claude-sonnet-5-6', 'Refine prompt'])
+  expect(seen.questions[0]).not.toContain('attached')
+})
+
+// --- A safety fallback is never sent back to the model that was blocked ---
+
+test('once a fallback model arrives after a switch, it is sent as is and the status line clears', async ($, on) => {
+  const seen = engine(on, { answer: 'Switch to opus (medium effort or higher)' })
+
+  await submit($, 'Redesign the auth layer')
+  await step($)
+  // A normal later step still carries the session's model, so the pick holds.
+  await step($)
+  await step($, undefined, undefined, 'claude-opus-4-8')
+  await step($, undefined, undefined, 'claude-opus-4-8')
+  expect(seen.steps.map(s => s.model)).toEqual(['opus', 'opus', 'claude-opus-4-8', 'claude-opus-4-8'])
+  expect(seen.status.at(-1)).toBeUndefined()
+})
+
+test("a later turn that starts on another model, such as a command's own, leaves the switch in place", async ($, on) => {
+  const seen = engine(on, { answer: 'Switch to opus (medium effort or higher)' })
+
+  await submit($, 'Redesign the auth layer')
+  await step($)
+  await step($, undefined, undefined, 'claude-haiku-5-5', 't2')
+  await step($, undefined, undefined, 'claude-sonnet-5-5', 't3')
+  expect(seen.steps.map(s => s.model)).toEqual(['opus', 'opus', 'opus'])
+  expect(seen.status.at(-1)).toBeDefined()
+})
+
+test("a subagent's model never ends the switch", async ($, on) => {
+  const seen = engine(on, { answer: 'Switch to opus (medium effort or higher)' })
+
+  await submit($, 'Redesign the auth layer')
+  await step($)
+  await step($, 'sub-1', undefined, 'claude-haiku-5-5')
+  await step($)
+  expect(seen.steps.map(s => s.model)).toEqual(['opus', 'claude-haiku-5-5', 'opus'])
+})
+
+// --- The Quick check and Second pass picks, and the hand-off brief ---
+
+for (const [pick, asks] of [
+  ['quick', /full test suite once/],
+  ['second', /two rounds at most/],
+] as const) {
+  test(`the ${pick} Goal pick reaches the reviewer and is remembered`, async ($, on) => {
+    const seen = engine(on, { draft: LONG, review: Array(2).fill(REVIEWED) })
+    const ui = await band($)
+
+    await ui.select({ key: 'goal', value: pick })
+    await refine(ui)
+    expect(seen.reviews[0]?.system).toMatch(asks)
+    expect((seen.store.picks as { goal: string }).goal).toBe(pick)
+  })
+}
+
+test('the hand-off asks for constraints and how to check the result, not steps in order', () => {
+  expect(HANDOFF).toMatch(/constraints/)
+  expect(HANDOFF).toMatch(/how to check/)
+  expect(HANDOFF).not.toMatch(/steps in order/)
 })
