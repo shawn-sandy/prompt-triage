@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Keep the web UI settings for everything not set here.
+inheritance: true
+reviews:
+  # Inline comments for critical and major findings only; the rest are collapsed.
+  profile: quiet
+  path_instructions:
+    - path: "**/*"
+      instructions: >-
+        Report only blockers, security risks and high-severity problems, such as
+        data loss, broken behavior, or leaked secrets or personal data. Do not
+        report nitpicks or minor or trivial findings, including style, naming,
+        formatting, wording and optional refactors.
