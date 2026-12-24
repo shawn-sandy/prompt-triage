@@ -96,6 +96,8 @@ claude plugin validate .       # CI runs this form; --strict is stricter
 claude plugin test .           # runs hooks/register.test.ts
 node scripts/eval-rating.mjs   # scores the rating rubric; --baseline scores bare labels
 node scripts/eval-rating.mjs --runs 3   # the mean of 3 runs; one run varies by a few cases
+node scripts/eval-rating.mjs --file <path> --runs 3   # your own prompts, kept outside this public repo. Only prompts over 600 characters test BRIEF_RATER
+node scripts/eval-results.mjs  # prints a cost estimate; --run and --judge are PAID, --self-check and --report are not
 node scripts/eval-refine.mjs   # scores the refine reviewer's questions and pick rewrites; --runs N, --self-check
 node scripts/check-child-model.mjs <session-id> sonnet   # a started session ran on the model it was given; see the verify skill
 ```
@@ -105,7 +107,10 @@ scored `complex` anywhere from 31/50 to 36/50, so compare rubric changes on the 
 runs. It needs Node 24, a signed-in `claude` and
 network access to api.anthropic.com; in a sandbox, a timeout means that host is blocked. Scores recorded
 before the eval got its own folder (2026-12-23) may be skewed by this file, so do not compare with those. It
-imports `RATER` and `parseRating` from `hooks/register.ts`, so both must stay exported.
+imports `rubric` and `ratingFor` from `hooks/register.ts`, so both must stay exported.
+Never commit a real prompt, even cleaned, or anything that quotes one: this repository is public. Publish scores only, and use invented prompts in tests.
+`eval-results.mjs` gives the same jobs to Sonnet and Opus and never runs unless asked; ask the person before any paid run. When a new
+model comes out, follow the README's "Evaluating the ratings against real prompts and results" and update `NEWEST` in `hooks/lib/models.ts`.
 `eval-refine.mjs` makes one call per case per run and imports `reviewer` from `hooks/lib/pickers.ts`;
 `--self-check` runs only the known-bad replies, with no model call.
 
