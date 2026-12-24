@@ -11,7 +11,10 @@
  * User settings, MCP servers and skills are turned off so an installed prompt-triage cannot rate the eval's own prompts.
  */
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { rmSync } from 'node:fs'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { RATER, parseRating } from '../hooks/register.ts'
 
@@ -20,8 +23,8 @@ const LABELS = ['simple', 'moderate', 'complex', 'long-running']
 const BASELINE = `Classify the text into exactly one of these labels: ${LABELS.join(', ')}. Reply with the label only.`
 const baseline = process.argv.includes('--baseline')
 const system = baseline ? BASELINE : RATER
-// Repeat runs average out the model's own variation: the same rubric has scored a class 34/40 on one run and 36/40 on the next.
-// ponytail: capped at 20 runs (3,200 paid calls, about an hour); raise MAX_RUNS if a comparison ever needs more
+// Repeat runs average out the model's own variation: the same rubric has scored a class 31/50 on one run and 36/50 on another.
+// ponytail: capped at 20 runs (3,760 paid calls, over an hour); raise MAX_RUNS if a comparison ever needs more
 const MAX_RUNS = 20
 const at = process.argv.findIndex(a => a === '--runs' || a.startsWith('--runs='))
 const raw = at === -1 ? '1' : process.argv[at].startsWith('--runs=') ? process.argv[at].slice('--runs='.length) : process.argv[at + 1]
@@ -34,6 +37,13 @@ const runs = Number(raw)
 
 const cases = JSON.parse(await readFile(new URL('../evals/rating-prompts.json', import.meta.url), 'utf8'))
 
+// A private empty git repository, as in eval-refine.mjs: from inside this repo the CLI adds its CLAUDE.md to every call, which the mod's
+// call never carries, and that moved moderate and long-running cases to complex. Not the shared temp root, whose settings could hold a hook.
+const cwd = await mkdtemp(join(tmpdir(), 'eval-rating-'))
+// On exit rather than in a finally, so the process.exit below cleans up too.
+process.on('exit', () => rmSync(cwd, { recursive: true, force: true }))
+await run('git', ['init', '-q', cwd])
+
 /** One rating through the CLI, at the same model and effort as the mod's call; the label parsed from the reply, or undefined. */
 async function rate(prompt) {
   const args = [
@@ -45,13 +55,13 @@ async function rate(prompt) {
   // (measured 3.8 s a call against 1.1 s without), and the eval needs only the model reply.
   const env = { ...process.env, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
   // A real call takes 1-4 s; a blocked network hangs, and 30 s is long enough to tell the two apart.
-  const { stdout } = await run('claude', args, { env, maxBuffer: 16 * 1024 * 1024, timeout: 30_000 })
+  const { stdout } = await run('claude', args, { cwd, env, maxBuffer: 16 * 1024 * 1024, timeout: 30_000 })
   const reply = JSON.parse(stdout.slice(stdout.indexOf('{'))).result ?? ''
   return { reply, label: parseRating(reply) }
 }
 
-// ponytail: a fixed pool of 6 concurrent CLI runs; 160 cases take a few minutes per run
-// One call before the batch: a blocked or signed-out CLI then fails in 30 s with the cause, not after 160 timeouts.
+// ponytail: a fixed pool of 6 concurrent CLI runs; 188 cases take a few minutes per run
+// One call before the batch: a blocked or signed-out CLI then fails in 30 s with the cause, not after 188 timeouts.
 try {
   await rate(cases[0].prompt)
 } catch (e) {
