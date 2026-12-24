@@ -20,14 +20,14 @@ export async function log($: EngineInterface, entry: Decision): Promise<void> {
 }
 
 /**
- * Logs a decision under a fresh id and reads the cost so far as its baseline; `turns0` is the prompts sent so far, the baseline for its turns. Never rejects: a failed log or read only
+ * Logs a decision under `id` and reads the cost so far as its baseline; `turns0` is the prompts sent so far, the baseline for its turns. Never rejects: a failed log or read only
  * means less is tracked. Undefined when there is no cost baseline, since a cost cannot then be told apart from earlier spend.
  */
-export async function record($: EngineInterface, entry: Decision, turns0: number | undefined): Promise<Tracked | undefined> {
-  const id = crypto.randomUUID()
+export async function record($: EngineInterface, entry: Decision, turns0: number | undefined, id: string): Promise<Tracked | undefined> {
   const base = (await $.session.usage().catch(() => undefined))?.cost?.usd
   // UTC, so one session's date is the same on every machine.
-  await log($, { ...entry, id, at: new Date().toISOString().slice(0, 10) }).catch(() => undefined)
+  const ts = new Date().toISOString()
+  await log($, { ...entry, id, at: ts.slice(0, 10), ts }).catch(() => undefined)
   // `sent` starts at zero cost and prompts, so a turn that spent nothing writes neither and the session stays out of those averages.
   return base === undefined ? undefined : { id, base, turns0, sent: { cost: 0, prompts: 0 } }
 }

@@ -257,6 +257,37 @@ prints a usage line and no table, since a misread date would print a confident,
 wrong comparison. Entries logged before dates were added have no `at` and are
 left out of a `since` tally.
 
+### Checking runs: the run log and `/triage-stats`
+
+`/triage-stats` tallies every session. Three forms narrow it:
+
+- `/triage-stats today`: decisions logged today, by your local date. Entries
+  from versions before this one have no time of day and are left out.
+- `/triage-stats session`: decisions this session logged, and the path of its
+  run log.
+- `/triage-stats since 2026-12-01`: decisions logged on or after a UTC date.
+
+To see what happened in one session, read its run log:
+
+```text
+~/.claude/prompt-triage/<session id>.jsonl
+```
+
+With `CLAUDE_CONFIG_DIR` set, the folder is `$CLAUDE_CONFIG_DIR/prompt-triage/`.
+Another Claude session can read these files, so you can ask one "which session
+had its effort lowered today?". Each line is one JSON object with `at` (UTC
+date and time), `session`, `project` (the project folder) and an `event`:
+
+| `event` | When | Other fields |
+| --- | --- | --- |
+| `run` | A first prompt was rated, or rating it failed. | `rating`, `modelBefore`, `modelAfter`, `choice`, and, once the first request is sent, `effortBefore` and `effortAfter`. A failed rating has only `choice`. |
+| `effort` | The mod raised or lowered effort: the moment the status line first says so. | `rating`, `model`, `effortBefore`, `effortAfter`. |
+| `hand-off` | **Run in: New session** sent a prompt to a new session, unrated. | `choice`. |
+| `start_session` | Claude started a session and the mod asked which model it runs on. | `rating`, `modelBefore`, `modelAfter`, `choice`. |
+
+No prompt, brief or typed answer is written. The mod never deletes these files;
+delete the folder whenever you like.
+
 ## Improving a prompt
 
 **Refine prompt** in the dialog holds the first prompt back instead of
@@ -433,7 +464,7 @@ it never makes the `prompt.submit` call, and it runs no other command.
 | `session.measure` | After each main-loop turn whose figures moved, and when a rate-limit window moves. | Changes nothing. Redraws the band when the cost or context moved, so the status row shows the new figures. |
 | `session.compact` | Each compaction of the main conversation: `/compact`, automatic, or picked in the **Manage context** dialog. | Changes nothing in the compaction. Redraws the band. The prompt count is kept, since a compaction sends no prompt; the user turns it summarized away are added only when the count is first read after it, as after a `/resume`. A precompute pass is passed through untouched. |
 | `command.run` (`/refine-prompt` only) | Each run of `/refine-prompt`. | Reviews the prompt given with the band's picks, asks up to three clarifying questions, and puts the rewrite in the prompt box. Sends nothing. |
-| `command.run` (`/triage-stats` only) | Each run of `/triage-stats`, with or without `since <date>`. | Reads the decision log from the store and prints the tally, or a usage line for a date that is not a real ISO date. Changes nothing. |
+| `command.run` (`/triage-stats` only) | Each run of `/triage-stats`, with or without `today`, `session` or `since <date>`. | Reads the decision log from the store (and, for `session`, this session's run log) and prints the tally, or a usage line for any other argument. Changes nothing. |
 | `command.run` (`/model` only) | Each run of `/model`. | Leaves the command unchanged. Clears the mod's model override and its part of the status line. |
 | `command.run` (`/effort` only) | Each run of `/effort`. | Leaves the command unchanged. Clears the effort minimum or lowered effort and its part of the status line. |
 
@@ -575,10 +606,14 @@ list of at most 200 entries each holding the rating, the main-loop model
 before and after, the option chosen, a random id, the UTC date it was logged,
 the session's cost in US dollars, the prompts sent since the decision, the
 context percent used and the effort level of the latest main-loop request.
-The id is made by the mod and is not the session id, so it points at no
-transcript. No prompt text is logged. `/triage-stats` reads it; nothing else
-does. It writes no
-files and makes no network requests of its own. The
+The id is made by the mod and is not the session id, so the store points at no
+transcript. Each entry also holds the full time it was logged, as `ts`. No
+prompt text is logged. `/triage-stats` reads it; nothing else does.
+
+The mod also writes one file per session, the
+[run log](#checking-runs-the-run-log-and-triage-stats), which does name the
+session id and the project folder. It reads `HOME` and `CLAUDE_CONFIG_DIR` to
+place it, writes no other file and makes no network requests of its own. The
 only context it adds is the new-session instruction described above, and only
 when you choose that option.
 
@@ -633,6 +668,7 @@ node scripts/eval-rating.mjs --runs 3
 | `hooks/lib/override.ts` | The main-loop model and effort override: `decide`, `dropModel`, `endOverride`, `retarget`, `yieldToFallback`. |
 | `hooks/lib/stats.ts` | The `/triage-stats` tally (`tally`, `isoDate`). |
 | `hooks/lib/decision-log.ts` | Reading and writing the decision log in the store (`decisions`, `log`, `record`, `amend`). |
+| `hooks/lib/run-log.ts` | The per-session run log file (`note`, `noteEffort`, `readRunLog`). |
 | `hooks/lib/count.ts` | The count of prompts sent and the active time shown on the status row. |
 | `hooks/lib/pickers.ts` | The band's pickers, `REVIEWER` and the reviewer prompt built from them. |
 | `hooks/register.test.ts` | Tests for the hooks, run with `claude plugin test .`. |

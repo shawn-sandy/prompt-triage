@@ -69,6 +69,8 @@ export type Decision = {
   tokens?: number
   effort?: ModelEffort
   at?: string
+  /** When it was logged, as a full ISO timestamp, so /triage-stats today can compare the person's own day. */
+  ts?: string
 }
 /** The figures a turn records on a decision's entry. */
 export type Spend = Pick<Decision, 'cost' | 'prompts' | 'ctx' | 'tokens' | 'effort'>
