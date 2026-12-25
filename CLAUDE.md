@@ -102,12 +102,12 @@ node scripts/eval-refine.mjs   # scores the refine reviewer's questions and pick
 node scripts/check-child-model.mjs <session-id> sonnet   # a started session ran on the model it was given; see the verify skill
 ```
 
-The eval makes 188 `claude -p --model haiku` calls per run. One run of the unchanged rubric has
+The eval makes 188 `claude -p --model sonnet` calls per run, about $0.25. On haiku, one run of the unchanged rubric
 scored `complex` anywhere from 31/50 to 36/50, so compare rubric changes on the mean of several
 runs. It needs Node 24, a signed-in `claude` and
 network access to api.anthropic.com; in a sandbox, a timeout means that host is blocked. Scores recorded
 before the eval got its own folder (2026-12-23) may be skewed by this file, so do not compare with those. It
-imports `rubric` and `ratingFor` from `hooks/register.ts`, so both must stay exported.
+imports `raterFor` and `ratingFor` from `hooks/register.ts`, so both must stay exported.
 Never commit a real prompt, even cleaned, or anything that quotes one: this repository is public. Publish scores only, and use invented prompts in tests.
 `eval-results.mjs` gives the same jobs to Sonnet and Opus and never runs unless asked; ask the person before any paid run. When a new
 model comes out, follow the README's "Evaluating the ratings against real prompts and results" and update `NEWEST` in `hooks/lib/models.ts`.

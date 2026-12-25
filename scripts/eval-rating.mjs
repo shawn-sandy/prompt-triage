@@ -10,7 +10,7 @@
  * A --file holds a JSON array of { "expected": "<rating>", "prompt": "<text>" }. Its text is never printed: a miss shows only the case's number,
  * so the scores can be saved here and the prompts cannot leak with them.
  *
- * Imports rubric and ratingFor from the mod itself (Node 24 strips the type-only imports), so it scores the exact
+ * Imports raterFor and ratingFor from the mod itself (Node 24 strips the type-only imports), so it scores the exact
  * text the mod sends. The CLI adds its own identity block, so scores are close to the mod's call, not identical.
  * User settings, MCP servers and skills are turned off so an installed prompt-triage cannot rate the eval's own prompts.
  */
@@ -20,7 +20,7 @@ import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { parseRating, ratingFor, rubric } from '../hooks/register.ts'
+import { parseRating, raterFor, ratingFor } from '../hooks/register.ts'
 
 const run = promisify(execFile)
 const LABELS = ['simple', 'moderate', 'complex', 'long-running']
@@ -71,9 +71,9 @@ let spent = 0
 /** One rating through the CLI, at the same model and effort as the mod's call; the label parsed from the reply, or undefined. */
 async function rate(prompt) {
   const args = [
-    '-p', '--model', 'haiku', '--effort', 'low', '--tools', '', '--no-session-persistence', '--output-format', 'json',
+    '-p', '--model', baseline ? 'haiku' : raterFor(prompt).model, '--effort', 'low', '--tools', '', '--no-session-persistence', '--output-format', 'json',
     '--setting-sources', 'project,local', '--strict-mcp-config', '--disable-slash-commands',
-    '--system-prompt', baseline ? BASELINE : rubric(prompt), `<user_prompt>\n${prompt}\n</user_prompt>`,
+    '--system-prompt', baseline ? BASELINE : raterFor(prompt).system, `<user_prompt>\n${prompt}\n</user_prompt>`,
   ]
   // Telemetry, update checks and the like are off: in a sandbox that blocks their hosts each call otherwise waits on them
   // (measured 3.8 s a call against 1.1 s without), and the eval needs only the model reply.
