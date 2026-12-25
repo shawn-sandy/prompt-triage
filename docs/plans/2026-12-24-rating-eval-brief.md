@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: completed
 created: 2026-12-24
 updated: 2026-12-24
 repo: shawn-sandy/prompt-triage
@@ -51,8 +51,8 @@ Before merging:
   - Evidence: `evals/results/report.md`. The real prompts reach 90% (28 of 31 in each run), no moderate one is rated higher on most runs, and no rating on the 188 cases dropped.
 - [x] Tests that fail first show an older Opus or Sonnet session is offered the newest version once, while a session on the newest version, or on an unknown model, is not.
   - Evidence: 19 of these tests failed before the change and pass now, in `hooks/register.test.ts`. Accepting the newest version and then using `/clear` offers it again, since the session is back on the older one.
-- [ ] Live in the desktop app, using this branch: a session started with a detailed brief on Sonnet 5.6 gets no Opus suggestion, and one with a long migration does.
-  - Blocked in the desktop app: it runs the installed plugin, not this branch, and updating that needs its own yes. Seen instead in the real terminal app with this branch: the migration on Sonnet 5.6 was offered Opus, the detailed brief got no question, and Opus 5.5 was offered Opus 5.6 as the newest.
+- [x] Live in the desktop app, using the released 0.17.0: a session started with a detailed brief on Sonnet 5.6 gets no Opus suggestion, and one with a long migration does.
+  - Seen in the desktop app on 2026-12-24 with the installed 0.17.0, all sessions started by another session on Sonnet 5.6: a long migration was rated long-running and offered Opus; a step-by-step brief for a small edit was rated simple and stayed on Sonnet 5.6. A detailed build brief was rated moderate, stayed on Sonnet 5.6 and got no question. Seen earlier in the real terminal app with this branch: the migration on Sonnet 5.6 was offered Opus, the detailed brief got no question, and Opus 5.5 was offered Opus 5.6 as the newest.
 - [x] `claude plugin test .` and `claude plugin validate .` pass, and no commit in the pull request contains wording from a real prompt.
   - Evidence: 393 tests pass and validation passes with warnings. A search of every commit's files and message for each real prompt's distinctive phrases finds none, and the same search does find them in the old local commits.
 
