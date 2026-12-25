@@ -10,7 +10,7 @@ desktop app it can also hand a complex or long-running task to a new session.
 
 1. On the first prompt of a session (not a slash command, not a resumed
    session), it rates the prompt `simple`, `moderate`, `complex` or
-   `long-running` with one `haiku` call at effort `low`, against a written
+   `long-running` with one `sonnet` call at effort `low`, against a written
    rubric that defines each rating by the shape of the task:
    - `simple`: a question with a short answer, a lookup, or a small edit in
      one known place.
@@ -26,8 +26,9 @@ desktop app it can also hand a complex or long-running task to a new session.
    brief that says what the result should be is `moderate` however long it is,
    since Sonnet passed the same checks as Opus on such work
    ([results](evals/results/report.md)). One that says to write or build a
-   blueprint is `complex` unless it is `long-running`; that rule matches the
-   words, so other wordings go by the rubric.
+   blueprint is `complex` unless it is `long-running` or says to build only a phase or a range of
+   steps, or to stop after it; that rule matches the words, so other wordings go
+   by the rubric.
 2. Each rating suggests a model: simple to `haiku`, moderate to `sonnet`,
    complex and long-running to `opus`. A `moderate` prompt with an image or a
    document attached is suggested `opus` instead, and the dialog says why; the
@@ -114,7 +115,7 @@ desktop app it can also hand a complex or long-running task to a new session.
 6. When the dialog is shown for a `moderate`, `complex` or `long-running`
    prompt, it opens
    with a one-line restatement of what the prompt asks for, such as
-   `Read as: add a retry limit to the upload client`, from the same `haiku`
+   `Read as: add a retry limit to the upload client`, from the same `sonnet`
    call that rated it.
    The restatement is told to add no goal or reason you did not state, so a
    misread shows before the work starts; choose **Refine prompt** to fix it.
@@ -516,14 +517,15 @@ add the marketplace `shawn-sandy/prompt-triage`.
 
 ## Cost
 
-One `haiku` request at effort `low`, with its reply capped at 256 tokens, on
-the first prompt of each session. Later prompts are not checked. The same
+One `sonnet` request at effort `low`, with its reply capped at 256 tokens, on
+the first prompt of each session. In the eval it cost about $0.001 for a short
+prompt and $0.006 for one over 600 characters. Later prompts are not checked. The same
 request returns the rating and, for a `moderate`, `complex` or `long-running`
 prompt, the one-line restatement, so the dialog never waits on a second call.
 A `simple` prompt gets the label only. Each **Refine prompt**,
 `/refine-prompt` or band **Refine** adds one `haiku` request, and a second when
 you answer its questions. A `start_session` call with a brief and no `model` adds one
-`haiku` request for the brief, unless it forks this conversation, starts in the cloud, or the
+`sonnet` request to rate the brief, unless it forks this conversation, starts in the cloud, or the
 current model has no cheaper one to offer (it is `haiku`, or a name the mod cannot rank). The band makes no request while you type. `/triage-stats` makes no model
 request at all.
 
@@ -531,12 +533,14 @@ The `haiku` alias is not always Haiku 5.5. Per
 [Which Claude model should you build with?](https://claude.dev/blog/which-claude-model-should-you-build-with/),
 it resolves to Haiku 5.5 on the Anthropic API from Claude Code v2.1.293, and
 still to Haiku 4.5 on Bedrock, Google Cloud, Microsoft Foundry and Claude
-Platform on AWS. The rating, **Refine prompt** and the Explore override all name
+Platform on AWS. **Refine prompt** and the Explore override both name
 `haiku`, so on those providers they run on the older model. The rating eval's
-scores were measured through the Anthropic API and are not a measure of Haiku 4.5.
+scores were measured with Sonnet 5.6 through the Anthropic API, so they say nothing about another `sonnet`.
 
 ## Limits
 
+- After a switch away from a Sonnet model, the rating of a brief for a new session may run on the model you switched to, as other background
+  requests do. Not checked; it is one small request.
 - The first prompt waits up to 10 seconds for the rating and, when a question
   is shown, for your answer before it is sent. The restatement comes in the
   same call, so it adds no wait.
@@ -611,13 +615,13 @@ scores were measured through the Anthropic API and are not a measure of Haiku 4.
 
 ## Data
 
-The text of your first prompt is sent once per session to `haiku` through
+The text of your first prompt is sent once per session to `sonnet` through
 `$.model.complete`, to get the rating and, for a `moderate`, `complex` or `long-running` prompt,
 the one-line restatement. When you choose
 **Refine prompt**, run `/refine-prompt` or press **Refine** in the band, that prompt is also sent to `haiku`
 through `$.model.complete` for the review, and sent again with your answers
 when you answer its questions. When Claude starts a new session with `start_session`, the
-brief it wrote is sent to `haiku` through `$.model.complete` to rate it, once for each such
+brief it wrote is sent to `sonnet` through `$.model.complete` to rate it, once for each such
 call with a brief and no `model`. A fork, a cloud start, or a session whose model has no cheaper
 one to offer (`haiku`, or a name the mod cannot rank) sends nothing. The path check reads only whether
 files exist, not their contents. The mod does not persist prompt data, the
@@ -658,8 +662,8 @@ not run the typecheck.
 
 `evals/rating-prompts.json` holds 188 realistic first prompts, 40 each for `simple` and
 `long-running`, 58 for `moderate` and 50 for `complex`, each labeled with the rating it should get. `scripts/eval-rating.mjs` imports
-the rubric (`rubric`) and the reply parser (`ratingFor`) from
-`hooks/register.ts`, rates each prompt through `claude -p` at `haiku` and
+the model and rubric (`raterFor`) and the reply parser (`ratingFor`) from
+`hooks/register.ts`, rates each prompt through `claude -p` at `sonnet` and
 effort `low`, and prints per-rating accuracy with a Wilson 95% confidence
 interval beside each percentage, a confusion table and the number of replies
 that named no rating. The interval is the point: at the earlier 8 cases per

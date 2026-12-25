@@ -47,14 +47,14 @@ Before merging:
   - Evidence: `evals/results/report.md`, 11 of 31 (35%) over 3 runs; `rating-before-188.txt`, 166.7 of 188.
 - [x] The results eval stays within $25 and finishes at least the 4 well-defined builds on both models. Its report names any job that did not run, and shows checks passed, quality, cost and time for each one that did, with the raw results saved privately.
   - Evidence: `evals/results/report.md`. $23.45 of $25, with $3 of it an allowance for other evals. All 4 well-defined builds ran on both models; `four-item-backlog` did not run, and the report says so. The raw runs are kept privately.
-- [ ] With the new rules, at least 90% of the real prompts get their agreed rating over 3 runs, no well-defined brief goes to Opus on most runs, and no rating on the existing 188 cases drops by more than one on average.
-  - Not met. The real prompts reach 84% (26 of 31), and three moderate ones are rated higher on most runs. The part about the 188 cases is met: no rating there dropped. More tuning is in progress on a separate branch.
+- [x] With the new rules, at least 90% of the real prompts get their agreed rating over 3 runs, no well-defined brief goes to Opus on most runs, and no rating on the existing 188 cases drops by more than one on average.
+  - Evidence: `evals/results/report.md`. The real prompts reach 90% (28 of 31 in each run), no moderate one is rated higher on most runs, and no rating on the 188 cases dropped.
 - [x] Tests that fail first show an older Opus or Sonnet session is offered the newest version once, while a session on the newest version, or on an unknown model, is not.
   - Evidence: 19 of these tests failed before the change and pass now, in `hooks/register.test.ts`. Accepting the newest version and then using `/clear` offers it again, since the session is back on the older one.
 - [ ] Live in the desktop app, using this branch: a session started with a detailed brief on Sonnet 5.6 gets no Opus suggestion, and one with a long migration does.
   - Blocked in the desktop app: it runs the installed plugin, not this branch, and updating that needs its own yes. Seen instead in the real terminal app with this branch: the migration on Sonnet 5.6 was offered Opus, the detailed brief got no question, and Opus 5.5 was offered Opus 5.6 as the newest.
 - [x] `claude plugin test .` and `claude plugin validate .` pass, and no commit in the pull request contains wording from a real prompt.
-  - Evidence: 383 tests pass and validation passes with warnings. A search of every commit's files and message for each real prompt's distinctive phrases finds none, and the same search does find them in the old local commits.
+  - Evidence: 393 tests pass and validation passes with warnings. A search of every commit's files and message for each real prompt's distinctive phrases finds none, and the same search does find them in the old local commits.
 
 **Delivery:** One pull request with both eval reports and the before and after scores. Merging and updating the installed plugin each need a separate yes.
 

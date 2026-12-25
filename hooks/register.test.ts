@@ -860,14 +860,14 @@ test('the rating call asks for the restatement only on a second line, and not fo
   expect(system).toContain('second line')
 })
 
-test('the first prompt is rated by one low-effort haiku call against a four-label rubric', async ($, on) => {
+test('the first prompt is rated by one low-effort sonnet call against a four-label rubric', async ($, on) => {
   const seen = engine(on, { answer: 'Keep claude-sonnet-5-6' })
 
   await submit($, 'Redesign the auth layer')
   expect(seen.classified()).toBe(0)
   expect(seen.ratings.length).toBe(1)
   const r = seen.ratings[0]!
-  expect([r.model, r.effort, r.maxTokens, r.timeoutMs]).toEqual(['haiku', 'low', 256, 10_000])
+  expect([r.model, r.effort, r.maxTokens, r.timeoutMs]).toEqual(['sonnet', 'low', 256, 10_000])
   for (const label of ['simple', 'moderate', 'complex', 'long-running']) expect(r.system).toContain(label)
   expect(r.prompt).toContain('Redesign the auth layer')
 })
@@ -3269,9 +3269,9 @@ test('Keep in the dialog moves no background request', () => {
 })
 
 test('register.ts keeps exporting what the eval scripts and tests import', () => {
-  expect(Object.keys(mod).sort()).toEqual(['RATER', 'REVIEWER', 'decide', 'dropModel', 'endOverride', 'parseRating', 'ratingFor', 'register', 'retarget', 'rubric'])
+  expect(Object.keys(mod).sort()).toEqual(['RATER', 'REVIEWER', 'decide', 'dropModel', 'endOverride', 'parseRating', 'raterFor', 'ratingFor', 'register', 'retarget'])
   for (const name of ['RATER', 'REVIEWER'] as const) expect(typeof mod[name]).toBe('string')
-  for (const name of ['decide', 'dropModel', 'endOverride', 'parseRating', 'ratingFor', 'register', 'retarget', 'rubric'] as const) expect(typeof mod[name]).toBe('function')
+  for (const name of ['decide', 'dropModel', 'endOverride', 'parseRating', 'raterFor', 'ratingFor', 'register', 'retarget'] as const) expect(typeof mod[name]).toBe('function')
 })
 
 // --- Context tokens at the end of a session's latest turn (SPEC.md) ---
@@ -3708,6 +3708,7 @@ test('a short prompt is rated by RATER and a long brief by another rubric, in on
   expect(seen.ratings.length).toBe(2)
   expect(seen.ratings[0]?.system).toBe(mod.RATER)
   expect(seen.ratings[1]?.system).not.toBe(mod.RATER)
+  expect(seen.ratings.map(r => r.model)).toEqual(['sonnet', 'sonnet'])
   // A well-defined brief on Sonnet starts with no question.
   expect(seen.asked).toEqual([])
 })
@@ -3759,3 +3760,20 @@ test('/triage-stats counts an accepted newest version as switched, neither up no
   expect(text).toContain('| complex | 1 | 1 | 0 | 0 |')
   expect(text).toContain('| complex | switched | 1 | $1.00 |')
 })
+
+for (const [part, want] of [
+  ['Only phase 2 for now.', 'moderate'],
+  ['Cover steps 5-9, then stop.', 'moderate'],
+  ['Build just the next phase.', 'moderate'],
+  ['Steps 5 through 9 only, please.', 'moderate'],
+  ['Do all of it, including phase 1 and phase 2.', 'complex'],
+  ['Phase 1 set up the harbour data last week.', 'complex'],
+  ['Only phase 1 is done so far, so build the rest.', 'complex'],
+  ['Not only phase 1 but every phase.', 'complex'],
+  ['Steps 5-9 are the slow ones.', 'complex'],
+  ['It has six phases, and step 9 is the hard one.', 'complex'],
+] as const) {
+  test(`a brief to build a blueprint that adds "${part}" is ${want} when the rater calls it moderate`, () => {
+    expect(mod.ratingFor(brief(`Implement the agreed ferry timetable blueprint. ${part}`), 'moderate')).toBe(want)
+  })
+}

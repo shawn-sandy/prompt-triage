@@ -49,26 +49,36 @@ So a well-defined brief stays on Sonnet, and open and long-running work still go
 
 ## The rating rules, before and after
 
-Mean correct over 3 runs. Two of the three sets are private and never enter this repository, so only their scores are here: 31 real first prompts, with
-ratings their author agreed, and 8 long briefs written for the eval. The third is `evals/rating-prompts.json`; its full output is in the files beside this one.
+Mean correct over 3 runs. All but the 188 are private and never enter this repository, so only their scores are here. "First version" rates on Haiku
+with a second rubric for long prompts; "now" rates on Sonnet with that rubric tuned. The 188 are `evals/rating-prompts.json`; the full output for
+"before" and "now" is in the files beside this one.
 
-| Set | Before | After |
-| --- | --- | --- |
-| 31 real first prompts | 11 (35%) | 26 (84%) |
-| - moderate, of 22 | 8.7 | 19 |
-| - complex, of 7 | 1.3 | 6 |
-| - simple, of 2 | 1 | 1 |
-| 188 written prompts | 166.7 (89%) | 171.3 (91%) |
-| 8 long written briefs, 4 of them long-running | not scored | 8 (100%) |
+| Set | Before | First version | Now |
+| --- | --- | --- | --- |
+| 31 real first prompts | 11 (35%) | 26 (84%) | 28 (90%) |
+| - moderate, of 22 | 8.7 | 19 | 22 |
+| - complex, of 7 | 1.3 | 6 | 5 |
+| - simple, of 2 | 1 | 1 | 1 |
+| 40 held-back real prompts | not scored | 34.3 (86%) | 39 (98%) |
+| - moderate, of 32 | not scored | 31.3 | 32 |
+| - complex, of 8 | not scored | 3 | 7 |
+| 188 written prompts | 166.7 (89%) | 171.3 (91%) | 181.7 (97%) |
+| - simple, of 40 | 40 | 40 | 40 |
+| - moderate, of 58 | 51 | 51.3 | 57.7 |
+| - complex, of 50 | 35.7 | 40 | 44 |
+| - long-running, of 40 | 40 | 40 | 40 |
+| 8 long written briefs, 4 of them long-running | not scored | 8 (100%) | 8 (100%) |
 
-The change is a second rubric for prompts over 600 characters, and a rule that a long prompt asking to build or write a blueprint is complex.
-Shorter prompts keep the same text as before, and all 188 written prompts are short. So the rise there is not from this change; its cause is
-unknown, and it should not be read as a gain.
+- **Sonnet makes the difference.** With the same rubrics and the same low effort, Haiku kept taking open-ended work for ordinary work. Sonnet answered long
+  prompts in a median 748 ms, against Haiku's 1,045 ms.
+- **Complex covers any brief whose answer nobody knows yet**, even when the result is only a proposal or a report.
+- **Running one command and saying what it shows is simple**, and so are one or two small edits in one place.
+- **A blueprint brief limited to a phase or a range of steps is rated like any other brief.** Little evidence: few prompts show it.
 
-Two targets in the brief are not met:
+## Read these scores with care
 
-- **90% of the real prompts right:** 84%.
-- **No well-defined brief sent to Opus on most runs:** three moderate prompts are rated higher than agreed on most runs, two as complex and one as long-running.
-
-The 31 prompts were used while writing the rubric, so their score is likely better than it would be on new prompts. **The main risk is now the other way: a
-hard brief staying on Sonnet.**
+- 28 of 31 is just over the 90% target, and one prompt either way would change that. Earlier wordings scored 88% and 89%.
+- The 31 were used while writing the rubrics. The 40 were not used to choose any wording, but were scored more than once along the way.
+- The ratings of the 40 are Claude's own, made before any scoring; their author has not checked them. Unclear ones were left out. The "first version" score for the 40 was
+  taken before a few phrases in its rubric were reworded.
+- Two of the 7 real complex prompts are still rated moderate in all 3 runs, so a hard prompt can still stay on Sonnet.
