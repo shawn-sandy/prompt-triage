@@ -129,8 +129,15 @@ export const raterFor = (text: string) => ({ model: 'sonnet', system: isBrief(te
  * "do not write a blueprint" matches too; that only offers opus, with Keep beside it
  */
 const BLUEPRINT = /\b(?:build|write|implement|create|draft)\s+(?:out\s+)?(?:an?|the|this|our)\s+(?:[\w-]+\s+){0,3}blueprint\b(?!['’]s|-)/i
-/** Words that limit a blueprint brief to part of the build, which is an ordinary job. */
-const PART = /\b(?:first|next|one|only)\s+phase\b|\bphase\s+(?:\d+|one)\b|\bsteps?\s+\d+\s*(?:to|through|-|–)\s*\d+\b/i
+const PHASE = String.raw`(?:(?:the\s+)?(?:first|next)\s+phase|(?:one\s+phase|phase\s+(?:\d+|one))|steps?\s+\d+\s*(?:to|through|-|–)\s*\d+)\b`
+/**
+ * Words that limit a blueprint brief to part of the build, which is an ordinary job: "only" or "just" beside the part, or "then stop" after it.
+ * A part that is only mentioned does not count, so an unclear brief stays complex.
+ */
+const PART = new RegExp(
+  String.raw`(?<!\bnot\s)\b(?:only|just)\s+(?:(?:do|build|implement|cover)\s+)?${PHASE}(?!\s+(?:is|are|was|were|has|have)\b)|\b${PHASE}(?:\s+only\b|[^.\n]{0,80}\bthen\s+stop\b)`,
+  'i',
+)
 /** The rating for a prompt from the rater's reply to it, or undefined when the reply names no single one. Exported for scripts/eval-rating.mjs. */
 export function ratingFor(text: string, reply: string): Rating | undefined {
   const rating = parseRating(reply)

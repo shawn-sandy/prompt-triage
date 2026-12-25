@@ -26,8 +26,9 @@ desktop app it can also hand a complex or long-running task to a new session.
    brief that says what the result should be is `moderate` however long it is,
    since Sonnet passed the same checks as Opus on such work
    ([results](evals/results/report.md)). One that says to write or build a
-   blueprint is `complex` unless it is `long-running` or limits the work to a phase or a range of steps; that rule matches the
-   words, so other wordings go by the rubric.
+   blueprint is `complex` unless it is `long-running` or says to build only a phase or a range of
+   steps, or to stop after it; that rule matches the words, so other wordings go
+   by the rubric.
 2. Each rating suggests a model: simple to `haiku`, moderate to `sonnet`,
    complex and long-running to `opus`. A `moderate` prompt with an image or a
    document attached is suggested `opus` instead, and the dialog says why; the

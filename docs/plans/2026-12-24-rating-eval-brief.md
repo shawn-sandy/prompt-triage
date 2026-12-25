@@ -54,7 +54,7 @@ Before merging:
 - [ ] Live in the desktop app, using this branch: a session started with a detailed brief on Sonnet 5.6 gets no Opus suggestion, and one with a long migration does.
   - Blocked in the desktop app: it runs the installed plugin, not this branch, and updating that needs its own yes. Seen instead in the real terminal app with this branch: the migration on Sonnet 5.6 was offered Opus, the detailed brief got no question, and Opus 5.5 was offered Opus 5.6 as the newest.
 - [x] `claude plugin test .` and `claude plugin validate .` pass, and no commit in the pull request contains wording from a real prompt.
-  - Evidence: 386 tests pass and validation passes with warnings. A search of every commit's files and message for each real prompt's distinctive phrases finds none, and the same search does find them in the old local commits.
+  - Evidence: 393 tests pass and validation passes with warnings. A search of every commit's files and message for each real prompt's distinctive phrases finds none, and the same search does find them in the old local commits.
 
 **Delivery:** One pull request with both eval reports and the before and after scores. Merging and updating the installed plugin each need a separate yes.
 

@@ -3763,7 +3763,14 @@ test('/triage-stats counts an accepted newest version as switched, neither up no
 
 for (const [part, want] of [
   ['Only phase 2 for now.', 'moderate'],
-  ['Cover steps 5-9 today.', 'moderate'],
+  ['Cover steps 5-9, then stop.', 'moderate'],
+  ['Build just the next phase.', 'moderate'],
+  ['Steps 5 through 9 only, please.', 'moderate'],
+  ['Do all of it, including phase 1 and phase 2.', 'complex'],
+  ['Phase 1 set up the harbour data last week.', 'complex'],
+  ['Only phase 1 is done so far, so build the rest.', 'complex'],
+  ['Not only phase 1 but every phase.', 'complex'],
+  ['Steps 5-9 are the slow ones.', 'complex'],
   ['It has six phases, and step 9 is the hard one.', 'complex'],
 ] as const) {
   test(`a brief to build a blueprint that adds "${part}" is ${want} when the rater calls it moderate`, () => {
