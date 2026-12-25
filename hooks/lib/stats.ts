@@ -6,10 +6,12 @@ export const direction = (d: Decision) => {
   const [a, b] = [rank(d.from), rank(d.to)]
   return a === undefined || b === undefined ? (d.to === d.from ? 0 : undefined) : Math.sign(b - a)
 }
+/** Whether a decision changed the model: its tier, or its version within the tier (an accepted "Switch to claude-opus-5-6"). */
+const switchedModel = (d: Decision) => direction(d) !== 0 || d.chose.startsWith('Switch to claude-')
 export const KINDS = ['switched', 'low effort', 'kept', 'hand-off'] as const
 /** The class a decision's cost is averaged under; the raw `chose` names the model, which would split "kept" into many rows. */
 export const kind = (d: Decision): (typeof KINDS)[number] =>
-  d.chose === NEW_SESSION ? 'hand-off' : d.chose === LOW_EFFORT ? 'low effort' : direction(d) !== 0 ? 'switched' : 'kept'
+  d.chose === NEW_SESSION ? 'hand-off' : d.chose === LOW_EFFORT ? 'low effort' : switchedModel(d) ? 'switched' : 'kept'
 /** Dollars at two places, or four under a cent so a cheap session does not read as $0.00. */
 export const usd = (n: number) => `$${n.toFixed(n < 0.01 ? 4 : 2)}`
 /** Token counts as the status row and the report show them: 48.2K, 1.2M. */
@@ -30,7 +32,7 @@ export function tally(list: Decision[], scope?: string): string {
     return scope ? `No decisions logged ${scope}.` : 'No decisions logged yet. The mod logs one each time it rates a first prompt.'
   const rows = (Object.keys(SUGGEST) as Rating[]).map(rating => {
     const of = list.filter(d => d.rating === rating)
-    const switched = of.filter(d => direction(d) !== 0)
+    const switched = of.filter(switchedModel)
     return `| ${rating} | ${of.length} | ${switched.length} | ${switched.filter(d => direction(d) === 1).length} | ${switched.filter(d => direction(d) === -1).length} |`
   })
   const counts = `${list.length} decision${list.length === 1 ? '' : 's'} logged${scope ? ` ${scope}` : ''} (the newest ${LOG_CAP} are kept).\n\n| Rating | Rated | Switched model | Up (pricier) | Down (cheaper) |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`

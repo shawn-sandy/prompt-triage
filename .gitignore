@@ -2,3 +2,6 @@
 .DS_Store
 *.log
 .claude/artifacts/
+# The results eval's raw runs, and private prompts for eval-rating.mjs --file
+evals/results/logs/
+evals/private/

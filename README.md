@@ -20,6 +20,14 @@ desktop app it can also hand a complex or long-running task to a new session.
      reasoning across a system, done in one sitting.
    - `long-running`: a large job meant to run on its own for hours, such as a
      codebase-wide migration or a port to another framework.
+
+   A prompt over 600 characters is nearly always a brief or a hand-off, so it is
+   rated by a second rubric that looks past the background for the one task. A
+   brief that says what the result should be is `moderate` however long it is,
+   since Sonnet passed the same checks as Opus on such work
+   ([results](evals/results/report.md)). One that says to write or build a
+   blueprint is `complex` unless it is `long-running`; that rule matches the
+   words, so other wordings go by the rubric.
 2. Each rating suggests a model: simple to `haiku`, moderate to `sonnet`,
    complex and long-running to `opus`. A `moderate` prompt with an image or a
    document attached is suggested `opus` instead, and the dialog says why; the
@@ -56,6 +64,19 @@ desktop app it can also hand a complex or long-running task to a new session.
    a price or dollar amount, since prices change and the mod would then state a
    wrong number. A one-tier step, or a model the mod cannot rank such as
    `Default (recommended)`, gets no such sentence.
+
+   When your session runs an older version of its model, such as
+   `claude-opus-5-5`, the dialog also offers the newest one, **Switch to
+   claude-opus-5-6**, and says it is the newest and recommended over the
+   version you are on. It comes first when the rating fits your model, and just
+   before **Keep** when another model is suggested. This shows the dialog even
+   where nothing else would be asked, once per session: not again after you
+   answer or dismiss it, including after `/clear`. The exception is a newest
+   version you accepted: `/clear` puts the session back on the older one, so it is
+   offered again. The newest version of each
+   family is listed in one place, `NEWEST` in `hooks/lib/models.ts`. Only
+   Anthropic's own model ids are compared, so a cloud provider's id, Mythos or
+   `Default (recommended)` gets no such offer.
 3. For a `simple` prompt the dialog's first option is **Keep model, effort
    low**: it keeps your model and runs the main conversation at effort `low`,
    since lowering effort is often a better lever than switching models. The
@@ -86,7 +107,8 @@ desktop app it can also hand a complex or long-running task to a new session.
 
 5. Whenever the dialog is shown, it also offers **Refine prompt** (see
    below), unless it already has four options, the most it can hold, as for a
-   `long-running` prompt on Haiku or Sonnet in the desktop app; the band's
+   `long-running` prompt on Haiku or Sonnet in the desktop app (the offer of a
+   newer version can take the place of **Open in a new session** there too); the band's
    **Refine** and `/refine-prompt` still work there. Neither it nor **Keep model, effort low** adds a dialog where none
    would be shown.
 6. When the dialog is shown for a `moderate`, `complex` or `long-running`
@@ -98,7 +120,7 @@ desktop app it can also hand a complex or long-running task to a new session.
    misread shows before the work starts; choose **Refine prompt** to fix it.
    If the reply has no restatement, the dialog is shown without it.
 7. When the suggestion matches your current model, nothing is asked, except
-   that in the desktop app a `complex` or `long-running` prompt still offers
+   that an older version of it is offered the newest (above), and in the desktop app a `complex` or `long-running` prompt still offers
    the new session. Dismissing the dialog, or a failed rating (an error, a
    timeout after 10 seconds, or a reply that names no single rating), sends
    the prompt unchanged.
@@ -636,7 +658,7 @@ not run the typecheck.
 
 `evals/rating-prompts.json` holds 188 realistic first prompts, 40 each for `simple` and
 `long-running`, 58 for `moderate` and 50 for `complex`, each labeled with the rating it should get. `scripts/eval-rating.mjs` imports
-the rubric (`RATER`) and the reply parser (`parseRating`) from
+the rubric (`rubric`) and the reply parser (`ratingFor`) from
 `hooks/register.ts`, rates each prompt through `claude -p` at `haiku` and
 effort `low`, and prints per-rating accuracy with a Wilson 95% confidence
 interval beside each percentage, a confusion table and the number of replies
@@ -660,6 +682,43 @@ node scripts/eval-rating.mjs --baseline
 node scripts/eval-rating.mjs --runs 3
 ```
 
+### Evaluating the ratings against real prompts and results
+
+`node scripts/eval-rating.mjs --file <path> --runs 3` scores the same rubric on
+your own prompts, from a file you keep outside this public repository: a JSON
+array of `{ "expected": "moderate", "prompt": "..." }`. It prints scores and case
+numbers, never the text, so its output is safe to save here. The scores in the
+report come from two such private sets, 31 real first prompts and eight long
+written briefs. All 188 written cases are short and use `RATER`, so a private file
+with prompts over 600 characters is the only test of the rubric for long
+prompts (`BRIEF_RATER`).
+
+`scripts/eval-results.mjs` checks the ratings themselves: it gives the same
+job to Sonnet 5.6 and Opus 5.6 and records whether the job's own tests pass,
+a blind quality score, cost and time. The eight jobs in
+`evals/results-jobs.mjs` are pull requests this repo already merged, each run
+in a throwaway copy from before the change and checked with the tests that
+pull request added, which the model never sees. **Every run uses your plan or
+is billed**, so it runs only when asked, never in CI, and stops before a total
+you set (`--limit`, $25 by default).
+
+```bash
+node scripts/eval-results.mjs                  # the cost estimate; runs nothing
+node scripts/eval-results.mjs --self-check     # checks the jobs, with no model call
+node scripts/eval-results.mjs --run all        # paid: each job once on each model
+node scripts/eval-results.mjs --judge          # paid: the quality scores
+node scripts/eval-results.mjs --report         # the saved runs as a table
+```
+
+The latest results are in `evals/results/report.md`, scores only. The
+raw runs are saved in `evals/results/logs/`, which git ignores.
+
+When a new model comes out: change `NEWEST` in `hooks/lib/models.ts`, change
+`MODELS` in `scripts/eval-results.mjs` and move `logs/runs.json` aside, run the
+results eval, then change `RATER` or `SUGGEST` only where the results differ
+clearly, and score the rating on the written cases and your private file with `--runs 3`, before and
+after.
+
 ### Layout
 
 | Path | What it is |
@@ -674,9 +733,12 @@ node scripts/eval-rating.mjs --runs 3
 | `hooks/lib/pickers.ts` | The band's pickers, `REVIEWER` and the reviewer prompt built from them. |
 | `hooks/register.test.ts` | Tests for the hooks, run with `claude plugin test .`. |
 | `evals/rating-prompts.json` | Labeled first prompts for scoring the rating. |
+| `evals/results-jobs.mjs` | The jobs the results eval gives each model. |
+| `evals/results/` | The latest results report and the rating scores before and after. No raw runs and no real prompts. |
 | `evals/refine-prompts.json` | Prompts and checks for the refine reviewer, with a known-bad reply for each new check. |
 | `scripts/eval-refine.mjs` | Scores the reviewer against them, `--runs N`; `--self-check` checks the checks without a model call. |
-| `scripts/eval-rating.mjs` | Scores the rating rubric, or `--baseline`, against `evals/rating-prompts.json`, once or averaged over `--runs N`. |
+| `scripts/eval-rating.mjs` | Scores the rating rubric, or `--baseline`, against `evals/rating-prompts.json` or a private `--file`, once or averaged over `--runs N`. |
+| `scripts/eval-results.mjs` | Runs the same jobs on Sonnet and Opus and compares the results; paid, see above. |
 | `hooks/hooks.json` | Points Claude Code at the mod: `{ "modules": ["./register.ts"] }`. |
 | `.claude-plugin/plugin.json` | The plugin manifest: name, `version`, description, icon. |
 | `.claude-plugin/marketplace.json` | Makes this repo a marketplace that lists the one plugin. |

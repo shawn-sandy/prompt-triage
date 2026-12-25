@@ -23,6 +23,27 @@ export const RANK: Record<string, number> = { haiku: 0, sonnet: 1, opus: 2, fabl
 export const rank = (model: string) => Object.entries(RANK).find(([family]) => model.toLowerCase().includes(family))?.[1]
 /** The model's family, a RANK key, or undefined; unlike rank() it tells apart families that share a tier (Fable and Mythos). */
 export const familyOf = (model: string) => Object.keys(RANK).find(family => model.toLowerCase().includes(family))
+/**
+ * The newest version of each family, by full id: the one place to change when a model comes out. Full ids, since an alias such as
+ * `opus` can stand for an older version, depending on the provider and the Claude Code release.
+ */
+export const NEWEST: Record<string, string> = {
+  haiku: 'claude-haiku-5-5',
+  sonnet: 'claude-sonnet-5-6',
+  opus: 'claude-opus-5-6',
+  fable: 'claude-fable-5-2',
+}
+// Anthropic's own ids only. A cloud provider's id (us.anthropic.…, …@date) has its own form, which the newest id would not match.
+const VERSIONED = /^claude-(haiku|sonnet|opus|fable)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/
+/** The newest version of the model's family when `model` is an older one, keeping a [1m] window; undefined for the newest or an unrecognised name. */
+export function newerThan(model: string): string | undefined {
+  const [, family, major, minor, window] = model.match(VERSIONED) ?? []
+  const newest = family && NEWEST[family]
+  const [, , top, sub] = (newest && newest.match(VERSIONED)) || []
+  if (!top) return undefined
+  const behind = Number(major) - Number(top) || Number(minor ?? 0) - Number(sub ?? 0)
+  return behind < 0 ? `${newest}${window ?? ''}` : undefined
+}
 /** A tier gap in words, for the dialog; RANK spans 0 to 3, so a gap never passes three. */
 export const COUNT = ['zero', 'one', 'two', 'three']
 
@@ -88,7 +109,7 @@ export type Tracked = { id: string; base: number; turns0?: number; sent: Spend }
 export function chosen(answer: string, current: string): string {
   // The log keeps the label without its effort note, so entries from before the note still read the same.
   if (answer === switchTo('opus')) return 'Switch to opus'
-  if ([LOW_EFFORT, NEW_SESSION, REFINE, keep(current)].includes(answer) || /^Switch to (?:haiku|sonnet|opus|fable)$/.test(answer)) return answer
+  if ([LOW_EFFORT, NEW_SESSION, REFINE, keep(current)].includes(answer) || /^Switch to (?:haiku|sonnet|opus|fable)$/.test(answer) || answer === switchTo(newerThan(current) ?? '')) return answer
   const picked = pickedModel(answer)
   return picked ? `other: ${picked}` : 'other'
 }

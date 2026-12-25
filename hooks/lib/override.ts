@@ -1,5 +1,5 @@
 import type { ModelEffort, TurnStepInput } from 'claude-code'
-import { FLOOR, LEVELS, LOW_EFFORT, chosen, familyOf, keep, pickedModel, type Decision, type Rating } from './models.ts'
+import { FLOOR, LEVELS, LOW_EFFORT, chosen, familyOf, keep, newerThan, pickedModel, switchTo, type Decision, type Rating } from './models.ts'
 
 /**
  * The main loop's model and effort override, and the status line that names it. Changed only by the functions below.
@@ -40,7 +40,9 @@ export function decide(o: Override, rating: Rating, current: string, answer: str
   let status = o.raised
   o.raised = false
   // The keep label names the session's model, so it is never read as free text naming one to switch to.
-  const picked = answer === keep(current) ? undefined : pickedModel(answer)
+  // The newest version of the same family is picked by its full id, which free text would shorten to the alias.
+  const newer = newerThan(current)
+  const picked = answer === keep(current) ? undefined : newer && answer === switchTo(newer) ? newer : pickedModel(answer)
   if (picked) {
     o.model = picked
     o.from = current
@@ -118,6 +120,11 @@ export function retarget(o: Override, body: unknown): string | undefined {
   }
   const { model } = request
   if (typeof model !== 'string') return undefined
+  // A move to a newer version stays in the family, so it is matched by id; the [1m] mark is Claude Code's own and is not sent.
+  const [to, was] = [o.model, o.from].map(id => id.replace('[1m]', '')) as [string, string]
+  if (to.startsWith('claude-') && familyOf(to) === familyOf(was)) {
+    return model === was && familyOf(was) !== 'haiku' ? JSON.stringify({ ...request, model: to }) : undefined
+  }
   const family = familyOf(model)
   if (family !== undefined && family === familyOf(o.model)) {
     // The first main-loop request names the id, and it stays: a later request in that family (an engine helper on an older id, a
