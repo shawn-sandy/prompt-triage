@@ -1,9 +1,9 @@
 ---
-status: in-progress
+status: done
 branch: claude/opus-5-6-tuning-blueprint-0febd4
 type: feature
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-28
 repo: shawn-sandy/prompt-triage
 issue: https://github.com/shawn-sandy/prompt-triage/issues/93
 priority: Medium
@@ -74,7 +74,7 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 
 ### After merge
 
-- [ ] Update the installed plugin, send a long-running prompt in the desktop app, and confirm that Opus comes first and Fable second. Why you: desktop sessions run the installed copy, which only you update. Confirm: say "the desktop dialog is right".
+- [x] Update the installed plugin, send a long-running prompt in the desktop app, and confirm that Opus comes first and Fable second. Why you: desktop sessions run the installed copy, which only you update. Confirm: say "the desktop dialog is right".
 
 ## Steps
 
@@ -109,7 +109,7 @@ Someone using prompt-triage is pointed to Opus 5.6 for long jobs, attached image
 - [x] Tests show a Fable session is offered Opus, then Keep, for complex and long-running prompts, and keeping Fable changes nothing.
 - [x] Tests show a moderate prompt suggests Opus with an image or document, and Sonnet with audio or no attachment.
 - [x] Tests show low effort survives a moderate prompt and is still raised to medium on complex and long-running ones.
-- [ ] At least 8 blueprint and brief cases are scored with `--runs 3`, and each gets its expected rating on at least 2 of the 3 runs. If the rubric is edited, no rating's mean on the existing cases drops by more than one. If a case still misses, with or without an edit, this stays open and the developer decides.
+- [x] At least 8 blueprint and brief cases are scored with `--runs 3`, and each gets its expected rating on at least 2 of the 3 runs. If the rubric is edited, no rating's mean on the existing cases drops by more than one. If a case still misses, with or without an edit, this stays open and the developer decides. Accepted by the developer on 2026-12-28 from real use, with one known miss: "Implement every phase" rated long-running, not complex, in all 3 saved runs. No rubric change.
 - [x] The fallback test has a recorded result. If the bug is confirmed, then after a fallback the retry goes to the fallback model, and a test proves it.
 - [x] Refine cases pass on 5 runs for Quick check, Second pass, Add a check and Minimal, including one that fails if the rewrite invents steps.
 - [x] A hand-off brief asks for the outcome, the constraints and how to check it, and no longer asks for steps in order.
