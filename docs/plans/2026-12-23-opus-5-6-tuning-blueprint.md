@@ -1,9 +1,9 @@
 ---
-status: in-progress
+status: done
 branch: claude/opus-5-6-tuning-blueprint-0febd4
 type: feature
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-28
 repo: shawn-sandy/prompt-triage
 issue: https://github.com/shawn-sandy/prompt-triage/issues/93
 priority: Medium
