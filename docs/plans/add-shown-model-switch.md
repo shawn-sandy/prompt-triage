@@ -3,7 +3,7 @@ status: in-progress      # draft, approved, in-progress, built or done
 created: 2026-12-29      # set once
 updated: 2026-12-29      # set on every change
 repo: shawn-sandy/prompt-triage
-branch: claude/shown-model-switch-3107fc
+branch: claude/clear-restores-model-55291f
 issue: https://github.com/shawn-sandy/prompt-triage/issues/112
 priority: Medium         # Urgent, High, Medium or Low
 difficulty: Medium       # Small, Medium or High
@@ -36,8 +36,8 @@ difficulty: Medium       # Small, Medium or High
   Partly seen 2026-12-29: after a switch down and back on the build chat (`session_id: self`), `settings.json` and the app's saved model choice (`ccd-session-presets.json`) were byte-identical. Not checked: a new chat's start model, and after `/clear`.
 - [ ] A pick that moves a test chat down (Opus to Haiku) is stored: `get_session` reads Haiku and the picker shows it. Proof: triage run, read back.
   Test passes (`a pick down to haiku is stored too`); no live run.
-- [ ] The first request of the turn after the pick runs on the picked model. Proof: request log.
-  Test passes (the switch is asked before the prompt enters); no live run of this code.
+- [x] The first request of the turn after the pick runs on the picked model. Proof: request log.
+  Test passes (the switch is asked before the prompt enters). Live 2026-12-29: in CLI session `22fed8ee`, the first and every later reply is on `claude-opus-5-6` (transcript).
 - [ ] After a switch up, an Explore agent still runs on haiku. Proof: `agent.spawn` log in the test chat.
   Test passes (`after a stored switch up an Explore spawn still runs on haiku`); no live run.
 - [ ] A refused switch leaves the override and rewrite in place, and the chat runs on the picked model. Proof: a run with the app set to refuse.
