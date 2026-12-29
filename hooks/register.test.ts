@@ -4090,3 +4090,43 @@ test('a first prompt handed to a new session after the app cleared the chat stil
   await submit($, PROMPT)
   expect(seen.switched.map(x => x.model)).toEqual(['claude-sonnet-5-6'])
 })
+
+for (const [name, setup] of [
+  ['Refine prompt', { rating: 'moderate', review: REVIEWED.replace('- Which services?\n', '') }],
+  ['Open in a new session', {}],
+] as [string, Setup][]) {
+  test(`"${name}" picks no model, so a switch back that has not landed is still asked`, async ($, on) => {
+    const seen = engine(on, { ...AFTER_CLEAR, switching: 'late', answer: name, ...setup })
+
+    await submit($, PROMPT)
+    expect(seen.asked[0]).toContain(name)
+    expect(seen.store[KEY]).toEqual(LEFT)
+  })
+}
+
+test('a request already carrying the old model runs on the starting one once a retried switch back lands', async ($, on) => {
+  const seen = engine(on, { ...AFTER_CLEAR, switching: 'late', answer: undefined })
+
+  await submit($, PROMPT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  await step($, undefined, undefined, 'claude-sonnet-5-6', 't2')
+  await step($, undefined, undefined, 'claude-opus-5-6', 't3')
+  expect(seen.steps.map(x => x.model)).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-6', 'claude-opus-5-6'])
+})
+
+test('a switch back after a /clear in the running CLI that does not land is asked again', async ($, on) => {
+  const s: Setup = { ...DESKTOP, env: CHAT }
+  const seen = engine(on, s)
+
+  await submit($, PROMPT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  s.switching = 'ignore'
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.store[KEY]).toBeDefined()
+  s.switching = undefined
+  await step($, undefined, undefined, 'claude-opus-5-6', 't2')
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-6'])
+  expect(seen.store[KEY]).toBeUndefined()
+})
