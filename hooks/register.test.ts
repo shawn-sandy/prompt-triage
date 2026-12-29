@@ -75,6 +75,8 @@ type Setup = {
   modelFails?: boolean
   /** A prompt text the session refuses to enter, as another plugin's drop would. */
   refuse?: string
+  /** What the app does with a set_session_model call: stores the model (default), denies it, answers without storing it, rejects, or rejects only the first call. */
+  switching?: 'deny' | 'ignore' | 'throw' | 'late'
 }
 
 const USAGE = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
@@ -115,6 +117,8 @@ function engine(on: On, s: Setup) {
   const spawned: AgentSpawnInput[] = []
   /** Every start_session call that reached the engine, after the mod's hook. */
   const started: Record<string, unknown>[] = []
+  /** Every set_session_model call, with how many prompts had entered the session when it was made. */
+  const switched: { session_id: unknown; model: unknown; entered: number }[] = []
   let classified = 0
   let writes = 0
 
@@ -206,6 +210,14 @@ function engine(on: On, s: Setup) {
     if (e.tool === START_SESSION) {
       started.push(e)
       return { result: 'started' }
+    }
+    // The desktop app's model switch beneath the plugin: a stored switch is what $.session.model() answers from then on.
+    if (e.tool === SET_MODEL) {
+      switched.push({ session_id: e.session_id, model: e.model, entered: submitted.length })
+      if (s.switching === 'throw' || (s.switching === 'late' && switched.length === 1)) throw new Error('no such tool')
+      if (s.switching === 'deny') return { deny: 'the person said no' }
+      if (s.switching !== 'ignore') s.model = e.model as string
+      return { result: 'asked' }
     }
     if (e.tool !== 'AskUserQuestion') return next(e)
     const q = e.questions[0]!
@@ -300,11 +312,13 @@ function engine(on: On, s: Setup) {
     ratings,
     spawned,
     started,
+    switched,
     classified: () => classified,
   }
 }
 
 const START_SESSION = 'mcp__ccd_session__start_session'
+const SET_MODEL = 'mcp__ccd_session_mgmt__set_session_model'
 
 /** Claude starting a session with start_session, with `args` beside the brief. */
 async function start($: Engine, args: Record<string, unknown> = {}) {
@@ -933,7 +947,7 @@ test('a long-running prompt on opus offers to keep it first and fable second, an
   expect(seen.questions[0]).toContain('Rated long-running')
   expect(seen.questions[0]).toContain(TRIGGER)
   await step($, undefined, 'medium')
-  expect(seen.steps[0]?.model).toBe('fable')
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-fable-5-2'])
 })
 
 test('a long-running prompt on opus offers to keep it first and fable second in the terminal too', async ($, on) => {
@@ -954,7 +968,9 @@ for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-6']) {
       expect(seen.asked).toEqual([[OPUS, 'Switch to fable', `Keep ${model}`, last]])
       expect(seen.questions[0]).toContain(TRIGGER)
       await step($, undefined, 'medium')
-      expect(seen.steps[0]?.model).toBe('opus')
+      // The desktop app stores the pick and runs it itself; elsewhere the mod rewrites each request.
+      if (surfaces[0] === 'desktop') expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6'])
+      else expect(seen.steps[0]?.model).toBe('opus')
     })
   }
 }
@@ -978,7 +994,9 @@ for (const model of ['claude-fable-5-2', 'claude-mythos-5-1']) {
         expect(seen.asked[0]).not.toContain('Switch to fable')
         expect(seen.questions[0]).toContain(TRIGGER)
         await step($, undefined, 'medium')
-        expect(seen.steps[0]?.model).toBe('opus')
+        // The desktop app stores the pick and runs it itself; elsewhere the mod rewrites each request.
+        if (surfaces[0] === 'desktop') expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6'])
+        else expect(seen.steps[0]?.model).toBe('opus')
       })
     }
   }
@@ -3777,3 +3795,170 @@ for (const [part, want] of [
     expect(mod.ratingFor(brief(`Implement the agreed ferry timetable blueprint. ${part}`), 'moderate')).toBe(want)
   })
 }
+
+// --- The desktop app stores the picked model, so its picker shows the model that answers ---
+
+const DESKTOP: Setup = { surfaces: ['desktop'], answer: OPUS }
+const PROMPT = 'Redesign the auth layer'
+const CLEARED = { reason: 'clear', sessionId: 'ended', resume: { id: 'next' } } as const
+
+test('a pick in the desktop app is stored for the chat before the prompt enters the session', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP })
+
+  await submit($, PROMPT)
+  expect(seen.switched).toEqual([{ session_id: 'self', model: 'claude-opus-5-6', entered: 0 }])
+})
+
+test('a pick down to haiku is stored too', async ($, on) => {
+  const seen = engine(on, { surfaces: ['desktop'], rating: 'simple', model: 'claude-opus-5-6', answer: 'Switch to haiku' })
+
+  await submit($, 'What does this flag do?')
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-haiku-5-5'])
+})
+
+test('once the app has stored the pick the override ends, so a later pick in the app wins', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP })
+
+  await submit($, PROMPT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  await step($, undefined, undefined, 'claude-haiku-5-5', 't2')
+  expect(seen.steps.map(x => x.model)).toEqual(['claude-opus-5-6', 'claude-haiku-5-5'])
+  expect(seen.status.at(-1)).toBeUndefined()
+})
+
+for (const switching of ['deny', 'ignore', 'throw'] as const) {
+  test(`a switch the app does not store (${switching}) keeps the per-request rewrite`, async ($, on) => {
+    const seen = engine(on, { ...DESKTOP, switching })
+
+    await submit($, PROMPT)
+    await step($)
+    await step($, undefined, undefined, 'claude-sonnet-5-6', 't2')
+    expect(seen.submitted.length).toBe(1)
+    expect(seen.steps.map(x => x.model)).toEqual(['opus', 'opus'])
+    expect(seen.status.at(-1)).toBe('running opus, not claude-sonnet-5-6')
+  })
+}
+
+test('the terminal asks the app for no switch', async ($, on) => {
+  const seen = engine(on, { answer: OPUS })
+
+  await submit($, PROMPT)
+  await step($)
+  expect(seen.switched).toEqual([])
+  expect(seen.steps[0]?.model).toBe('opus')
+})
+
+test('after a stored switch up an Explore spawn still runs on haiku, until a cheaper model is picked in the app', async ($, on) => {
+  const s: Setup = { ...DESKTOP }
+  const seen = engine(on, s)
+
+  await submit($, PROMPT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  await spawn($)
+  s.model = 'claude-sonnet-5-6'
+  await spawn($)
+  expect(seen.spawned.map(e => e.model)).toEqual(['haiku', undefined])
+})
+
+test('a /clear after a stored switch asks the app for the model the chat started on', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP })
+
+  await submit($, PROMPT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6'])
+})
+
+test('a /clear before the first request of a switch still returns the chat to its starting model', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP })
+
+  await submit($, PROMPT)
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6'])
+})
+
+test('a /clear leaves a model picked by hand after the switch', async ($, on) => {
+  const s: Setup = { ...DESKTOP }
+  const seen = engine(on, s)
+
+  await submit($, PROMPT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  s.model = 'claude-haiku-5-5'
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.switched.length).toBe(1)
+})
+
+test('a switch the app is not ready for is asked again, and the rewrite holds until the stored model is read back', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP, switching: 'late' })
+
+  await submit($, PROMPT)
+  await step($)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  await step($, undefined, undefined, 'claude-haiku-5-5', 't2')
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6', 'claude-opus-5-6'])
+  expect(seen.steps.map(x => x.model)).toEqual(['opus', 'claude-opus-5-6', 'claude-haiku-5-5'])
+})
+
+test('the run log says what became of each switch call', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP, switching: 'late' })
+
+  await submit($, PROMPT)
+  await step($)
+  const asked = lines(seen.files).filter(l => l.event === 'switch')
+  expect(asked).toMatchObject([{ model: 'claude-opus-5-6', surfaces: ['desktop'] }, { model: 'claude-opus-5-6' }])
+  // The harness reports a stub that rejects in its own words; the point is that the failure is written down.
+  expect(asked[0]?.outcome).toContain('Error')
+  expect(asked[1]?.outcome).toContain('asked')
+})
+
+test('a model picked by hand before the switch is read back is not asked over', async ($, on) => {
+  const s: Setup = { ...DESKTOP, switching: 'ignore' }
+  const seen = engine(on, s)
+
+  await submit($, PROMPT)
+  s.model = 'claude-haiku-5-5'
+  await step($)
+  expect(seen.switched.length).toBe(1)
+})
+
+test('a switch that lands on a retry keeps the rewrite while requests still carry the old model', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP, switching: 'late' })
+
+  await submit($, PROMPT)
+  await step($)
+  await step($)
+  expect(seen.steps.map(x => x.model)).toEqual(['opus', 'opus'])
+})
+
+test('a denied switch is not asked again', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP, switching: 'deny' })
+
+  await submit($, PROMPT)
+  await step($)
+  await step($)
+  expect(seen.switched.length).toBe(1)
+})
+
+test('a /clear after a denied switch leaves the model picked by hand since', async ($, on) => {
+  const s: Setup = { ...DESKTOP, switching: 'deny' }
+  const seen = engine(on, s)
+
+  await submit($, PROMPT)
+  s.model = 'claude-opus-5-6'
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.switched.length).toBe(1)
+})
+
+test('a /resume forgets the switch, so a later /clear leaves the other chat alone', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP })
+
+  await submit($, PROMPT)
+  await $.session.end({ ...CLEARED, reason: 'resume' })
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.switched.length).toBe(1)
+})
