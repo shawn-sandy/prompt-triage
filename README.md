@@ -157,9 +157,23 @@ resumed run, a teammate, a subagent of another type and an Explore agent that
 a plugin or you defined are left alone. While it is in effect the status
 line shows `running <name>, not <session model>`, followed by
 `, effort raised to <level>` once the effort was raised, or
-`, effort lowered to low` (see [Effort](#effort)). The model picker and
-`/model` still show the session's own setting, which is why the text names
-both. Running `/model` yourself ends the override. So does `/clear`, since
+`, effort lowered to low` (see [Effort](#effort)). Where the switch is only
+rewritten into each request, the model picker and `/model` still show the
+session's own setting, which is why the text names both.
+
+In the desktop app the mod also asks the app to store the pick for the chat
+(its `set_session_model` tool), so the picker names the model that answers.
+The app may ask you first, mostly for a switch to a more expensive model. Once
+the next request finds the chat on that model, the override ends: the rewrite
+and its status text stop, background requests follow the chat's own model, and
+a model you pick in the app afterwards wins. The Explore rule above still
+applies while the chat is on `opus` or `fable`. `/clear` asks the app to put the
+chat back on the model it was on before the pick, unless you have picked another
+since. If you say no, the mod does not ask again. If the call fails or the pick
+is not stored, it asks up to twice more before later requests. Either way the
+rewrite stays as described above, and each call's outcome goes to the run log. Your default model for new sessions is not set by any of this.
+
+Running `/model` yourself ends the override. So does `/clear`, since
 its next prompt is rated as a new first prompt; `/resume` and `/branch` keep it.
 The model override also ends when the model changes in the middle of a turn, as
 when Claude Code's safety fallback retries a refused request on another model:
@@ -304,6 +318,7 @@ date and time), `session`, `project` (the project folder) and an `event`:
 | `event` | When | Other fields |
 | --- | --- | --- |
 | `run` | A first prompt was rated, or rating it failed. | `id`, `rating`, `modelBefore`, `modelAfter`, `choice`, and, once the first request is sent, `effortBefore` and `effortAfter`. A prompt held back for **Refine prompt** has no `id` or effort fields. A failed rating has only `choice`. |
+| `switch` | The mod asked the desktop app to store a model, or had no desktop app attached to ask. | `model`, `surfaces`, `outcome` (the app's answer or the error, cut to 300 characters). |
 | `effort` | The mod raised or lowered effort: the moment the status line first says so. | `rating`, `model`, `effortBefore`, `effortAfter`. |
 | `hand-off` | **Run in: New session** sent a prompt to a new session, unrated. | `choice`. |
 | `start_session` | Claude started a session and the mod asked which model it runs on. | `rating`, `modelBefore`, `modelAfter`, `choice`. |
@@ -478,12 +493,12 @@ it never makes the `prompt.submit` call, and it runs no other command.
 | `session.start` | Each session start. | Registers the `/refine-prompt` and `/triage-stats` commands, and reads the conversation's prompt count once, before any slash command you type adds a user turn to the transcript. |
 | `ui.render` (`AbovePrompt` only) | Each draw of the band above the prompt input, unless a survey holds the band. | Draws the bordered Triage section: the refine controls (Goal, Workflow and Scope pickers and **Refine**, or the result row after a refine) when the draft meets the `band` setting, after the first prompt the status row (cost, prompts, tokens in context and **Manage context**, which runs `/clear` or `/compact` when you pick one in its dialog), and in the desktop app the **Run in** picker. The section sits above whatever else draws the band. **Refine** puts its rewrite in the prompt box and **Restore original** puts the draft back; nothing else changes until you send. |
 | `prompt.edit`, `prompt.change` | Each change to the prompt box. | Change nothing. Redraw the band when the draft starts or stops meeting the `band` setting. |
-| `prompt.submit` | On any prompt you send (typed, including over a running turn, or through Remote Control) that is not a slash command or a meta prompt while **Run in** is set to **New session**; otherwise only on the first prompt of a fresh session or of the conversation after a `/clear`, when no turn is running. Every other submission passes through untouched. | Adds the new-session instruction to the prompt's context when **Run in** is set to **New session** (then resets the picker) or when you choose **Open in a new session**. When you choose **Refine prompt**, holds the prompt back, asks up to three clarifying questions, and puts the rewrite in the prompt box; the prompt text is otherwise never changed. Appends the decision to the log in the store. Counts each prompt that enters toward the status row's prompt count and the first-prompt check, and redraws the band so the row shows it at once; a slash command, a meta prompt, a dropped prompt and a delivery you did not send (a task notification, a scheduled prompt, another session's or a plugin's own message) are not counted. If the hook fails, the prompt is sent unchanged and still counted. |
-| `turn.step` | Each model request while an override, an effort minimum or a lowered effort is set. | Sets the request's model to the one you picked, raises its effort to the minimum when it is lower, or sets it to `low` after **Keep model, effort low**. Subagent requests are left alone. A request naming a different model than its turn's first one did ends the model override. Remembers the effort the request ran at, for the decision log. |
-| `agent.spawn` | Each subagent about to start. | After a switch to `opus` or `fable`, sets the built-in Explore subagent's model to `haiku` when its request names none. A resumed run, a teammate, another agent type and an Explore agent from a plugin or from you pass through untouched. |
+| `prompt.submit` | On any prompt you send (typed, including over a running turn, or through Remote Control) that is not a slash command or a meta prompt while **Run in** is set to **New session**; otherwise only on the first prompt of a fresh session or of the conversation after a `/clear`, when no turn is running. Every other submission passes through untouched. | In the desktop app, asks the app to store a picked model for the chat. Adds the new-session instruction to the prompt's context when **Run in** is set to **New session** (then resets the picker) or when you choose **Open in a new session**. When you choose **Refine prompt**, holds the prompt back, asks up to three clarifying questions, and puts the rewrite in the prompt box; the prompt text is otherwise never changed. Appends the decision to the log in the store. Counts each prompt that enters toward the status row's prompt count and the first-prompt check, and redraws the band so the row shows it at once; a slash command, a meta prompt, a dropped prompt and a delivery you did not send (a task notification, a scheduled prompt, another session's or a plugin's own message) are not counted. If the hook fails, the prompt is sent unchanged and still counted. |
+| `turn.step` | Each model request while an override, an effort minimum or a lowered effort is set. | On the first request after a switch was asked of the desktop app, ends the model override if the chat is now on that model. Sets the request's model to the one you picked, raises its effort to the minimum when it is lower, or sets it to `low` after **Keep model, effort low**. Subagent requests are left alone. A request naming a different model than its turn's first one did ends the model override. Remembers the effort the request ran at, for the decision log. |
+| `agent.spawn` | Each subagent about to start. | After a switch to `opus` or `fable`, including one the app stored while the chat stays on such a model, sets the built-in Explore subagent's model to `haiku` when its request names none. A resumed run, a teammate, another agent type and an Explore agent from a plugin or from you pass through untouched. |
 | `tool.call` (`start_session` only) | Claude starting a new session in the desktop app with a brief and no `model`, not a fork or a cloud start. | Rates the brief and asks which model the new session runs on: the current one or a cheaper one, since `start_session` takes no stronger model. When the rating suggests a stronger one, the question says it cannot be picked there and that you can switch once the new session opens. Sets the call's `model` to your pick; a dismissed question, or a failed ask, starts the session unchanged. Not logged. |
 | `turn.complete` | The end of each main-loop turn. Subagent turns pass through untouched. | Changes nothing in the turn. Redraws the band so the status row shows the prompt a send added even when the cost and context did not move. After a rated first prompt, reads the session's cost, context percent and effort, and works out the prompts sent since the decision, and, for each that changed, sets it on this session's entry in the decision log. If the hook fails, the turn ends unchanged. |
-| `session.end` | The session ends, or `/clear`, `/resume` or `/branch` runs. | Lets the session end as it would. Redraws the band so the status row drops the ended conversation's figures. Stops recording onto the ended session's entry. After `/clear` sets the prompt count to zero, marks the next prompt to be rated as a first prompt, ends the model override, the effort minimum and a spent **Refine prompt** offer, clears their status line, and closes a band Refine's result row; after `/resume` or `/branch` reads the count afresh from the new conversation. |
+| `session.end` | The session ends, or `/clear`, `/resume` or `/branch` runs. | Lets the session end as it would. Redraws the band so the status row drops the ended conversation's figures. Stops recording onto the ended session's entry. After `/clear` sets the prompt count to zero, marks the next prompt to be rated as a first prompt, ends the model override, the effort minimum and a spent **Refine prompt** offer, clears their status line, closes a band Refine's result row, and asks the desktop app to put a chat it switched back on its earlier model; after `/resume` or `/branch` reads the count afresh from the new conversation. |
 | `session.measure` | After each main-loop turn whose figures moved, and when a rate-limit window moves. | Changes nothing. Redraws the band when the cost or context moved, so the status row shows the new figures. |
 | `session.compact` | Each compaction of the main conversation: `/compact`, automatic, or picked in the **Manage context** dialog. | Changes nothing in the compaction. Redraws the band. The prompt count is kept, since a compaction sends no prompt; the user turns it summarized away are added only when the count is first read after it, as after a `/resume`. A precompute pass is passed through untouched. |
 | `command.run` (`/refine-prompt` only) | Each run of `/refine-prompt`. | Reviews the prompt given with the band's picks, asks up to three clarifying questions, and puts the rewrite in the prompt box. Sends nothing. |
@@ -560,8 +575,9 @@ scores were measured with Sonnet 5.6 through the Anthropic API, so they say noth
   the fallback retry going out on the fallback's model; the `PostModelSwitch`
   event did not fire for it, so the mod compares the model each request names.
 - The override and the effort minimum live in the mod's memory. If the mod
-  reloads, the session goes back to its own model and effort. The decision
-  log is in the store and survives.
+  reloads, the session goes back to its own model and effort, and a later
+  `/clear` no longer puts back the model of a chat the desktop app had stored a
+  pick for. The decision log is in the store and survives.
 - The decision log is one list that every session appends to without a lock,
   since the store has no atomic update. Two sessions rating their first
   prompt within the same few milliseconds can lose one entry. This is

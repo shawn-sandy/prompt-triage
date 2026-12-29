@@ -11,6 +11,7 @@ import {
   keep,
   LOW_EFFORT,
   NEW_SESSION,
+  NEWEST,
   newerThan,
   pickedModel,
   RANK,
@@ -416,6 +417,40 @@ async function choose(
   return answer === undefined ? { rating, current, dismissed: true } : { rating, current, answer }
 }
 
+/**
+ * Asks the desktop app to store a model for this chat; the tool exists only there. The outcome goes to the run log and nowhere
+ * else, since only a read back of the session's model says whether the switch landed. False when the call was denied: a "no" is an
+ * answer, so it is not asked again.
+ */
+async function askApp($: EngineInterface, model: string): Promise<boolean> {
+  const surfaces = await $.session.surfaces()
+  let outcome = 'no desktop surface'
+  let denied = false
+  if (surfaces.includes('desktop'))
+    outcome = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_model', session_id: 'self', model }).then(
+      r => {
+        denied = r?.deny !== undefined
+        return (JSON.stringify(r) ?? 'no result').slice(0, 300)
+      },
+      (error: unknown) => String(error).slice(0, 300),
+    )
+  await note($, { event: 'switch', model, surfaces, outcome })
+  return !denied
+}
+
+/** Asks the app to store the override's model. `stored` is set before the call, so a /clear that lands during it can go back. */
+async function askStore($: EngineInterface, o: Override, current: string): Promise<void> {
+  // The picker takes full ids, and an alias names the newest of its family here.
+  const model = NEWEST[o.model!] ?? o.model!
+  if ((await $.session.surfaces()).includes('desktop')) o.stored = { model, from: o.stored?.from ?? current }
+  if (!(await askApp($, model))) o.pending = o.stored = undefined
+}
+
+/** After a /clear, returns the chat to the model it started on; a model the person has since picked in the app is left. */
+async function restore($: EngineInterface, { model, from }: { model: string; from: string }): Promise<void> {
+  if ((await $.session.model()) === model) await askApp($, from)
+}
+
 export { REVIEWER, decide, dropModel, endOverride, retarget }
 export type { Override }
 
@@ -798,8 +833,14 @@ export const register: Register = (on, options) => {
 
     const decided = decide(override, rating, current, answer)
     if (decided.status) $.ui.status(overrideLine(override))
+    // Asked here, not at turn.step, where the step's own request and some after it still ran on the old model.
     tracked = await record($, decided.entry, count.sent, id)
     await run(decided.entry.from, decided.entry.to, decided.entry.chose)
+    // Elsewhere than the desktop app the per-request rewrite is all there is.
+    if (override.model !== undefined && override.model !== current) {
+      override.pending = { on: current, again: 2 }
+      await askStore($, override, current)
+    }
     return next(e)
   }).catch(async ($, e, next) => {
     // A failure here never holds up the prompt. One that failed before `next` ran sends it here, so it is counted here too.
@@ -858,14 +899,22 @@ export const register: Register = (on, options) => {
     relogEffort = !cleared
     if (cleared) ratedAs = undefined
     endCount(count, cleared)
+    // Another conversation follows a /resume, and a switch belongs to the chat it was made in.
+    if (e.reason === 'resume') override.pending = override.stored = undefined
     // The next first prompt after /clear is rated afresh, so the cleared conversation's override, effort and spent Refine offer
     // end here; a Keep on that prompt then runs the session's own model. /resume and /branch go on with the same work and keep them.
     // A Refine result row closes too: the Manage context button's /clear sends no prompt, so the send that closes it never comes.
     if (cleared) {
+      // From a timer: session.end has about 1.5 seconds, and the app may ask the person before a switch up.
+      // ponytail: a prompt sent before the switch back lands is rated against the old model
+      const { stored } = override
+      override.stored = undefined
+      if (stored) $.clock.after(0, () => void restore($, stored).catch(() => undefined))
       improved = false
       result = undefined
       // An accepted newest version ends here too, so the next first prompt is back on the older one and is offered it again.
-      if (override.model !== undefined && override.model === newerThan(override.from ?? '')) nudged = false
+      const moved = stored ?? (override.model === undefined ? undefined : { model: override.model, from: override.from ?? '' })
+      if (moved && moved.model === newerThan(moved.from)) nudged = false
       if (endOverride(override)) $.ui.status(overrideLine(override))
     }
     // The status row drops the ended conversation's figures, which no prompt edit redraws under band never.
@@ -907,6 +956,23 @@ export const register: Register = (on, options) => {
   // ponytail: rewrites each request rather than running /model, which cannot run while the prompt waits on this hook
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) return yield* next(e)
+    // Once the app has stored the switch, the session itself runs on it: the override ends, so a later pick in the app wins.
+    // A call made as the chat starts may not land, so it is made again while the chat is still on the model it was made from.
+    const { pending } = override
+    if (pending) {
+      const now = await $.session.model().catch(() => undefined)
+      if (now !== undefined && now === override.stored?.model) {
+        // A switch made mid-turn reaches the requests later than the read back, so the rewrite stays until one carries it.
+        if (e.model === now) {
+          dropModel(override)
+          $.ui.status(overrideLine(override))
+        }
+      } else if (now === pending.on && pending.again) {
+        pending.again--
+        await askStore($, override, pending.on)
+        // A read that failed says nothing either way, so the next request reads again.
+      } else if (now !== undefined) override.pending = override.stored = undefined
+    }
     const fellBack = yieldToFallback(override, e.turnId, e.model)
     const { change, show } = stepEffort(override, e.effort)
     if (show || fellBack) $.ui.status(overrideLine(override))
@@ -930,8 +996,9 @@ export const register: Register = (on, options) => {
   // After a switch to opus or fable, exploration would run at that model's rate; it is read-only and cheap to check, so it runs on haiku.
   // Only the built-in Explore (the engine provides it; a plugin's or the person's agent of that name is left alone), a new run (a resumed
   // one is pinned), no teammate, and a spawn that names no model of its own.
-  on('agent.spawn', ($, e, next) => {
-    const { model } = override
+  on('agent.spawn', async ($, e, next) => {
+    // A switch the app stored has no override left, so the session's own model says whether it is still up.
+    const model = override.model ?? (override.stored && (await $.session.model()))
     const up = model !== undefined && (rank(model) ?? 0) >= RANK.opus!
     const builtIn = e.provider === undefined || e.provider.plugin === 'engine'
     if (!up || !builtIn || e.subagentType !== 'Explore' || e.model !== undefined || e.resume || e.isTeammate) return next(e)

@@ -14,6 +14,13 @@ export type Override = {
   from?: string
   sendAs?: string
   seen?: { turnId: string; model: string }
+  /**
+   * The switch last asked of the desktop app: the model it was asked to store, and the one the chat was on before the first such
+   * ask. It outlives the model override, so /clear can go back and the Explore rule still knows the session was moved.
+   */
+  stored?: { model: string; from: string }
+  /** Set until a main-loop request reads back the stored model: the model the ask was made on, and how many more asks are allowed. */
+  pending?: { on: string; again: number }
   running?: string
   effort?: ModelEffort
   exact: boolean
@@ -81,9 +88,9 @@ export function yieldToFallback(o: Override, turnId: string, incoming: string): 
   return true
 }
 
-/** The person's own /model: the model override ends, any effort override stays. */
+/** The person's own /model, or a switch the app has stored: the model override ends, any effort override stays. */
 export function dropModel(o: Override): void {
-  o.model = o.running = o.from = o.sendAs = o.seen = undefined
+  o.model = o.running = o.from = o.sendAs = o.seen = o.pending = undefined
 }
 
 /** The person's own /effort: the effort override ends, any model override stays. */
