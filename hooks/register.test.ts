@@ -186,6 +186,10 @@ function engine(on: On, s: Setup) {
     writes++
     return { value: undefined }
   })
+  on('store.delete', (_$, e) => {
+    delete store[e.key]
+    return { value: undefined }
+  })
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   // The engine's compaction beneath the plugin: it keeps the transcript as given, which is all a redraw test needs.
   on('session.compact', (_$, e) => {
@@ -3974,4 +3978,77 @@ test('a failed read of the session model keeps the switch for the next request',
   await $.session.end(CLEARED)
   await settle()
   expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6'])
+})
+
+// --- The app's own clear ends the process, so no session.end says /clear; the next one returns the chat from the store ---
+
+const CHAT = { HOME: '/home/me', CLAUDE_CODE_HOST_SESSION_ID: 'local_chat' }
+const KEY = 'switch:local_chat'
+/** What a process the app has since replaced left behind: it moved this chat from sonnet to opus. */
+const LEFT = { model: 'claude-opus-5-6', from: 'claude-sonnet-5-6', session: 'before-the-clear' }
+/** The new process: the app starts it on the model it stored, with an empty conversation. */
+const AFTER_CLEAR: Setup = { surfaces: ['desktop'], env: CHAT, model: 'claude-opus-5-6', store: { [KEY]: LEFT }, answer: 'Keep claude-sonnet-5-6' }
+
+test('a switch is kept under the app chat, so a later process can undo it', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP, env: CHAT })
+
+  await submit($, PROMPT)
+  expect(seen.store[KEY]).toEqual({ model: 'claude-opus-5-6', from: 'claude-sonnet-5-6', session: SESSION_ID })
+})
+
+test('a denied switch is not kept', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP, env: CHAT, switching: 'deny' })
+
+  await submit($, PROMPT)
+  expect(seen.store[KEY]).toBeUndefined()
+})
+
+test('the first prompt after the app cleared the chat returns it to the model it started on, and is rated on that model', async ($, on) => {
+  const seen = engine(on, { ...AFTER_CLEAR })
+
+  await submit($, PROMPT)
+  expect(seen.switched).toEqual([{ session_id: 'self', model: 'claude-sonnet-5-6', entered: 0 }])
+  expect(seen.questions[0]).toContain('You are on claude-sonnet-5-6')
+  expect(seen.store[KEY]).toBeUndefined()
+})
+
+for (const [name, setup] of [
+  ['a model picked by hand', { model: 'claude-haiku-5-5' }],
+  ['a restart or resume, which keeps the session', { store: { [KEY]: { ...LEFT, session: SESSION_ID } } }],
+  ['a chat that still has turns', { turns: 3 }],
+  ['a CLI outside the app that inherited the chat id', { surfaces: ['terminal'] }],
+] as [string, Setup][]) {
+  test(`no switch back for ${name}`, async ($, on) => {
+    const seen = engine(on, { ...AFTER_CLEAR, answer: undefined, ...setup })
+
+    await submit($, PROMPT)
+    expect(seen.switched).toEqual([])
+  })
+}
+
+test('after a /clear in the running CLI has switched back, nothing is left to switch back again', async ($, on) => {
+  const seen = engine(on, { ...DESKTOP, env: CHAT })
+
+  await submit($, PROMPT)
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.store[KEY]).toBeUndefined()
+})
+
+test('a model picked by hand before the switch is read back drops the kept switch', async ($, on) => {
+  const s: Setup = { ...DESKTOP, env: CHAT, switching: 'ignore' }
+  const seen = engine(on, s)
+
+  await submit($, PROMPT)
+  s.model = 'claude-haiku-5-5'
+  await step($)
+  expect(seen.store[KEY]).toBeUndefined()
+})
+
+test('a first prompt handed to a new session after the app cleared the chat still returns this chat', async ($, on) => {
+  const seen = engine(on, { ...AFTER_CLEAR })
+
+  await (await band($, 'desktop')).select({ key: 'run-in', value: 'new' })
+  await submit($, PROMPT)
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-sonnet-5-6'])
 })

@@ -43,9 +43,13 @@ difficulty: Medium       # Small, Medium or High
 - [ ] A refused switch leaves the override and rewrite in place, and the chat runs on the picked model. Proof: a run with the app set to refuse.
   Tests pass for a denial, an ignored switch and a thrown call; no live run.
 - [ ] `/clear` returns the chat to its starting model. Proof: throwaway chat.
-  Tests pass; no live run. Not known: whether the app accepts the call from the `/clear` timer.
+  Live check 2026-12-29: failed on 0.18.0 (see below). Fixed in code, tests pass; the live check of the fix is still open.
 
-**Not yet proven in the desktop app.** This ships unproven, at Shawn's choice, to be tried from the installed plugin. Two live tries did not run this code: neither chat wrote a `switch` line, and the desktop app log showed the account copy of the plugin being handed to the chat in place of a same-named folder. So every live check above is still open. Each attempt now writes a `switch` line to the chat's run log.
+**Live checks, 2026-12-29, on 0.18.0** (chat `local_73417def-a66f-485a-b980-e7908ba5d952`):
+- Switch: passed. CLI session `22fed8ee-ff8b-4034-871d-d228c4dc535f` went from `claude-sonnet-5-6` to `claude-opus-5-6`, its run log holds the `switch` line, and the default in `settings.json` stayed `opus`.
+- Clear: failed. The app's log shows `LocalSessions.clearSession` at 15:56:28, then `dropping cliSessionId=22fed8ee...`. The app does not run `/clear` in the running CLI: it stops that process and starts another (`fe279544-2226-4a1a-816a-b6d296e225cf`), which began on Opus. Its transcript records `"via":"clear"`, and its start hook ran as `SessionStart:startup`. So no `session.end` with reason `clear` reached `restore()`, neither run log has a switch back, and the override in memory was gone.
+
+**Fix:** the switch is kept in `$.store` under the app's id for the chat (`CLAUDE_CODE_HOST_SESSION_ID`, set by the app, not in the mods reference), with the CLI session that made it. On the first prompt of an empty conversation in another CLI session, triage asks for the starting model again, only if the chat is still on the model triage stored. A restart or resume keeps the session id, so it keeps the switch. The switch back happens at the first prompt after the clear, so the picker shows the old model until then.
 
 **Open checks (not yet tested, not facts):**
 - Whether a later hand pick in the app's picker wins after a stored switch. Only the mod's own switch was tested, and the mod's `command.run` hook saw no app `/model`.

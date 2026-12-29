@@ -362,12 +362,14 @@ async function choose(
   e: PromptSubmitInput,
   canImprove: boolean,
   canUpgrade: boolean,
+  restored?: string,
 ): Promise<{ rating: Rating; current: string; answer?: string; dismissed?: boolean } | undefined> {
   const rated = await rate($, e.text).catch(() => undefined)
   if (!rated) return undefined
   const { rating, reading } = rated
 
-  const current = await $.session.model()
+  // A model just asked back may not be what the session reads yet.
+  const current = restored ?? (await $.session.model())
   // A moderate task with something to look at goes to opus. Only the type is read; the item is never opened.
   const seen = rating === 'moderate' ? e.attachments?.find(a => a.type === 'image' || a.type === 'document')?.type : undefined
   const suggested = seen ? 'opus' : SUGGEST[rating]
@@ -442,12 +444,51 @@ async function askApp($: EngineInterface, model: string): Promise<boolean> {
 async function askStore($: EngineInterface, o: Override, current: string): Promise<void> {
   // The picker takes full ids, and an alias names the newest of its family here.
   const model = NEWEST[o.model!] ?? o.model!
-  if ((await $.session.surfaces()).includes('desktop')) o.stored = { model, from: o.stored?.from ?? current }
-  if (!(await askApp($, model))) o.pending = o.stored = undefined
+  if ((await $.session.surfaces()).includes('desktop')) await keepSwitch($, (o.stored = { model, from: o.stored?.from ?? current }))
+  if (!(await askApp($, model))) await keepSwitch($, (o.pending = o.stored = undefined))
+}
+
+/**
+ * The store key for this chat's switch. The app's own clear ends the process rather than running /clear in it, and starts another
+ * with a new session id; the app's id for the chat is what stays. Undefined outside the app.
+ */
+async function switchKey($: EngineInterface): Promise<string | undefined> {
+  const chat = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
+  return chat ? `switch:${chat}` : undefined
+}
+
+/**
+ * Keeps the chat's switch for a later process, or forgets it. A store that fails only loses the switch back.
+ * ponytail: a chat never cleared leaves its small entry behind; prune by age if the store's 4 MiB ever fills
+ */
+async function keepSwitch($: EngineInterface, stored: Override['stored']): Promise<void> {
+  try {
+    const key = await switchKey($)
+    if (!key) return
+    if (stored) await $.store.set(key, { ...stored, session: await $.session.id() })
+    else await $.store.delete(key)
+  } catch {
+    // As above.
+  }
+}
+
+/**
+ * For the first prompt of an empty conversation: where an earlier process moved this chat and the app has since cleared it, asks for
+ * the starting model again and returns it. A restart or resume keeps the session id, so it keeps the switch; a model picked by hand
+ * is left. Only the desktop app is asked, since a CLI started from the chat's shell inherits its id.
+ */
+async function undoCleared($: EngineInterface): Promise<string | undefined> {
+  const key = await switchKey($)
+  if (!key || !(await $.session.surfaces()).includes('desktop')) return undefined
+  const was = (await $.store.get(key)) as (NonNullable<Override['stored']> & { session: string }) | undefined
+  if (!was || was.session === (await $.session.id())) return undefined
+  await keepSwitch($, undefined)
+  return (await $.session.model()) === was.model && (await askApp($, was.from)) ? was.from : undefined
 }
 
 /** After a /clear, returns the chat to the model it started on; a model the person has since picked in the app is left. */
 async function restore($: EngineInterface, { model, from }: { model: string; from: string }): Promise<void> {
+  await keepSwitch($, undefined)
   if ((await $.session.model()) === model) await askApp($, from)
 }
 
@@ -763,6 +804,8 @@ export const register: Register = (on, options) => {
       result = undefined
       $.ui.invalidate('ui.render')
     }
+    // Before the hand-off and the rating, so both leave this chat, and the dialog, on the model it started on.
+    const restored = !e.turnId && count.sent === 0 ? await undoCleared($).catch(() => undefined) : undefined
     // An armed Run in pick goes before the running-turn and first-prompt checks, so it hands off any prompt, including one typed
     // over a running turn (the desktop band stays up then); the new session rates it there. Only the person's own prompt takes it:
     // a notification or a peer's message, which can arrive at any time, leaves the pick armed.
@@ -789,7 +832,7 @@ export const register: Register = (on, options) => {
 
     ratedAs = undefined
     awaitingEffort = undefined
-    const rated = await choose($, e, !improved, !nudged)
+    const rated = await choose($, e, !improved, !nudged, restored)
     if (rated === undefined) {
       await note($, { event: 'run', choice: 'rating failed' })
       return next(e)
@@ -971,7 +1014,7 @@ export const register: Register = (on, options) => {
         pending.again--
         await askStore($, override, pending.on)
         // A read that failed says nothing either way, so the next request reads again.
-      } else if (now !== undefined) override.pending = override.stored = undefined
+      } else if (now !== undefined) await keepSwitch($, (override.pending = override.stored = undefined))
     }
     const fellBack = yieldToFallback(override, e.turnId, e.model)
     const { change, show } = stepEffort(override, e.effort)
