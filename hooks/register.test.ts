@@ -4023,8 +4023,46 @@ for (const [name, setup] of [
 
     await submit($, PROMPT)
     expect(seen.switched).toEqual([])
+    // A chat this prompt says nothing about keeps its entry for the process that can use it.
+    if (name.startsWith('a CLI')) expect(seen.store[KEY]).toEqual(LEFT)
   })
 }
+
+test('a switch back the app is not ready for is asked again, and the dialog names the model the chat is on', async ($, on) => {
+  const seen = engine(on, { ...AFTER_CLEAR, switching: 'late', answer: undefined })
+
+  await submit($, PROMPT)
+  expect(seen.questions[0]).toContain('You are on claude-opus-5-6')
+  expect(seen.store[KEY]).toEqual(LEFT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-6'])
+  expect(seen.store[KEY]).toBeUndefined()
+})
+
+test('a switch back that never lands is tried three times in all', async ($, on) => {
+  const seen = engine(on, { ...AFTER_CLEAR, switching: 'ignore', answer: undefined })
+
+  await submit($, PROMPT)
+  for (let i = 0; i < 4; i++) await step($, undefined, undefined, 'claude-opus-5-6')
+  expect(seen.switched.length).toBe(3)
+})
+
+test('a model kept in the dialog ends the retries of a switch back', async ($, on) => {
+  const seen = engine(on, { ...AFTER_CLEAR, switching: 'late', answer: 'Keep claude-opus-5-6' })
+
+  await submit($, PROMPT)
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  expect(seen.switched.length).toBe(1)
+  expect(seen.store[KEY]).toBeUndefined()
+})
+
+test('a CLI started from the chat never drops the kept switch', async ($, on) => {
+  const seen = engine(on, { ...AFTER_CLEAR, surfaces: ['terminal'], model: 'claude-sonnet-5-6', answer: OPUS })
+
+  await submit($, PROMPT)
+  for (let i = 0; i < 4; i++) await step($)
+  expect(seen.store[KEY]).toEqual(LEFT)
+})
 
 test('after a /clear in the running CLI has switched back, nothing is left to switch back again', async ($, on) => {
   const seen = engine(on, { ...DESKTOP, env: CHAT })
