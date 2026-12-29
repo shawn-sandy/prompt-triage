@@ -970,7 +970,8 @@ export const register: Register = (on, options) => {
       } else if (now === pending.on && pending.again) {
         pending.again--
         await askStore($, override, pending.on)
-      } else override.pending = override.stored = undefined
+        // A read that failed says nothing either way, so the next request reads again.
+      } else if (now !== undefined) override.pending = override.stored = undefined
     }
     const fellBack = yieldToFallback(override, e.turnId, e.model)
     const { change, show } = stepEffort(override, e.effort)

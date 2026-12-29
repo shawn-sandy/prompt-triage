@@ -3962,3 +3962,16 @@ test('a /resume forgets the switch, so a later /clear leaves the other chat alon
   await settle()
   expect(seen.switched.length).toBe(1)
 })
+
+test('a failed read of the session model keeps the switch for the next request', async ($, on) => {
+  const s: Setup = { ...DESKTOP }
+  const seen = engine(on, s)
+
+  await submit($, PROMPT)
+  s.modelFails = true
+  await step($, undefined, undefined, 'claude-opus-5-6')
+  s.modelFails = false
+  await $.session.end(CLEARED)
+  await settle()
+  expect(seen.switched.map(x => x.model)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6'])
+})
