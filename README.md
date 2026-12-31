@@ -320,7 +320,7 @@ date and time), `session`, `project` (the project folder) and an `event`:
 | `event` | When | Other fields |
 | --- | --- | --- |
 | `run` | A first prompt was rated, or rating it failed. | `id`, `rating`, `modelBefore`, `modelAfter`, `choice`, and, once the first request is sent, `effortBefore` and `effortAfter`. A prompt held back for **Refine prompt** has no `id` or effort fields. A failed rating has only `choice`. |
-| `switch` | The mod asked the desktop app to store a model, or had no desktop app attached to ask. | `model`, `surfaces`, `outcome` (the app's answer or the error, cut to 300 characters). |
+| `switch` | The mod asked the desktop app to store a model, or was not running in the desktop app. | `model`, `surfaces`, `outcome` (the app's answer or the error, cut to 300 characters). |
 | `effort` | The mod raised or lowered effort: the moment the status line first says so. | `rating`, `model`, `effortBefore`, `effortAfter`. |
 | `hand-off` | **Run in: New session** sent a prompt to a new session, unrated. | `choice`. |
 | `start_session` | Claude started a session and the mod asked which model it runs on. | `rating`, `modelBefore`, `modelAfter`, `choice`. |
@@ -498,7 +498,7 @@ it never makes the `prompt.submit` call, and it runs no other command.
 | `prompt.submit` | On any prompt you send (typed, including over a running turn, or through Remote Control) that is not a slash command or a meta prompt while **Run in** is set to **New session**; otherwise only on the first prompt of a fresh session or of the conversation after a `/clear`, when no turn is running. Every other submission passes through untouched. | In the desktop app, asks the app to store a picked model for the chat, and keeps that switch in the store under the app's id for the chat. On the first prompt of an empty conversation under a new session id (the app cleared the chat), asks the app for the earlier model again if the chat is still on the stored one, and up to twice more before later requests if it does not land; a model you answer the dialog with ends that, **Refine prompt** and **Open in a new session** do not. Adds the new-session instruction to the prompt's context when **Run in** is set to **New session** (then resets the picker) or when you choose **Open in a new session**. When you choose **Refine prompt**, holds the prompt back, asks up to three clarifying questions, and puts the rewrite in the prompt box; the prompt text is otherwise never changed. Appends the decision to the log in the store. Counts each prompt that enters toward the status row's prompt count and the first-prompt check, and redraws the band so the row shows it at once; a slash command, a meta prompt, a dropped prompt and a delivery you did not send (a task notification, a scheduled prompt, another session's or a plugin's own message) are not counted. If the hook fails, the prompt is sent unchanged and still counted. |
 | `turn.step` | Each model request while an override, an effort minimum or a lowered effort is set. | On the first request after a switch was asked of the desktop app, ends the model override if the chat is now on that model. Sets the request's model to the one you picked, raises its effort to the minimum when it is lower, or sets it to `low` after **Keep model, effort low**. Subagent requests are left alone. A request naming a different model than its turn's first one did ends the model override. Remembers the effort the request ran at, for the decision log. |
 | `agent.spawn` | Each subagent about to start. | After a switch to `opus` or `fable`, including one the app stored while the chat stays on such a model, sets the built-in Explore subagent's model to `haiku` when its request names none. A resumed run, a teammate, another agent type and an Explore agent from a plugin or from you pass through untouched. |
-| `tool.call` (`start_session` only) | Claude starting a new session in the desktop app with a brief and no `model`, not a fork or a cloud start. | Rates the brief and asks which model the new session runs on: the current one or a cheaper one, since `start_session` takes no stronger model. When the rating suggests a stronger one, the question says it cannot be picked there and that you can switch once the new session opens. Sets the call's `model` to your pick; a dismissed question, or a failed ask, starts the session unchanged. Not logged. |
+| `tool.call` (`start_session` only) | Claude starting a new session in the desktop app with a brief and no `model`, not a fork or a cloud start. | Rates the brief and asks which model the new session runs on: the current one, a cheaper one or a stronger one (`fable` only for a `long-running` brief, or typed under "Other"). Sets the call's `model` to a cheaper pick. `start_session` ignores a stronger one, so that pick is left in the store with a hash of the brief, and the new session's own copy of the mod applies it to its first prompt, with no second dialog. For a session over SSH or from a saved environment, which may not share the store, the question says a stronger model cannot be picked there. A toast says so when a stronger pick could not be left, when an earlier one for the same brief could not be cleared, or a started session has not taken it after two minutes. A dismissed question, or a failed ask, starts the session unchanged. Not in the decision log. |
 | `turn.complete` | The end of each main-loop turn. Subagent turns pass through untouched. | Changes nothing in the turn. Redraws the band so the status row shows the prompt a send added even when the cost and context did not move. After a rated first prompt, reads the session's cost, context percent and effort, and works out the prompts sent since the decision, and, for each that changed, sets it on this session's entry in the decision log. If the hook fails, the turn ends unchanged. |
 | `session.end` | The session ends, or `/clear`, `/resume` or `/branch` runs. | Lets the session end as it would. Redraws the band so the status row drops the ended conversation's figures. Stops recording onto the ended session's entry. After `/clear` sets the prompt count to zero, marks the next prompt to be rated as a first prompt, ends the model override, the effort minimum and a spent **Refine prompt** offer, clears their status line, closes a band Refine's result row, and asks the desktop app to put a chat it switched back on its earlier model, again before later requests if that does not land; after `/resume` or `/branch` reads the count afresh from the new conversation. |
 | `session.measure` | After each main-loop turn whose figures moved, and when a rate-limit window moves. | Changes nothing. Redraws the band when the cost or context moved, so the status row shows the new figures. |
@@ -543,7 +543,7 @@ A `simple` prompt gets the label only. Each **Refine prompt**,
 `/refine-prompt` or band **Refine** adds one `haiku` request, and a second when
 you answer its questions. A `start_session` call with a brief and no `model` adds one
 `sonnet` request to rate the brief, unless it forks this conversation, starts in the cloud, or the
-current model has no cheaper one to offer (it is `haiku`, or a name the mod cannot rank). The band makes no request while you type. `/triage-stats` makes no model
+current model is a name the mod cannot rank. The band makes no request while you type. `/triage-stats` makes no model
 request at all.
 
 The `haiku` alias is not always Haiku 5.5. Per
@@ -556,6 +556,8 @@ scores were measured with Sonnet 5.6 through the Anthropic API, so they say noth
 
 ## Limits
 
+- A stronger model picked for a new session needs this mod, at this version or later, running in that session. The app shows the
+  model `start_session` gave it until the mod's request to store the pick goes through; the app may ask you to confirm that.
 - After a switch away from a Sonnet model, the rating of a brief for a new session may run on the model you switched to, as other background
   requests do. Not checked; it is one small request.
 - The first prompt waits up to 10 seconds for the rating and, when a question
@@ -640,8 +642,9 @@ the one-line restatement. When you choose
 through `$.model.complete` for the review, and sent again with your answers
 when you answer its questions. When Claude starts a new session with `start_session`, the
 brief it wrote is sent to `sonnet` through `$.model.complete` to rate it, once for each such
-call with a brief and no `model`. A fork, a cloud start, or a session whose model has no cheaper
-one to offer (`haiku`, or a name the mod cannot rank) sends nothing. The path check reads only whether
+call with a brief and no `model`. A fork, a cloud start, or a session whose model is a name the mod
+cannot rank sends nothing. A stronger model picked for that session is kept in the store until the session
+takes it, or for a week, beside a hash of the brief; the brief itself is not stored. The path check reads only whether
 files exist, not their contents. The mod does not persist prompt data, the
 model override or the effort minimum; they are held in memory for the session.
 Two things are saved in the mod's store across sessions: the band's Goal,

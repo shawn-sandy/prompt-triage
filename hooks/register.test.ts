@@ -77,6 +77,8 @@ type Setup = {
   refuse?: string
   /** What the app does with a set_session_model call: stores the model (default), denies it, answers without storing it, rejects, or rejects only the first call. */
   switching?: 'deny' | 'ignore' | 'throw' | 'late'
+  /** What the app answers a start_session call with. */
+  startResult?: string
 }
 
 const USAGE = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
@@ -213,7 +215,7 @@ function engine(on: On, s: Setup) {
     // The desktop app's start_session beneath the plugin: it records the arguments the session would start with.
     if (e.tool === START_SESSION) {
       started.push(e)
-      return { result: 'started' }
+      return { result: s.startResult ?? 'started' }
     }
     // The desktop app's model switch beneath the plugin: a stored switch is what $.session.model() answers from then on.
     if (e.tool === SET_MODEL) {
@@ -434,26 +436,153 @@ test('starting a session asks which model it runs on here, and the pick goes int
   const seen = engine(on, { model: 'claude-opus-5-6', rating: 'moderate', answer: 'Start it on sonnet' })
 
   await start($)
-  // start_session takes only the same model or a cheaper one, so no step up is offered.
+  // Fable is offered only for a long-running brief, so nothing stronger is here.
   expect(seen.asked[0]).toEqual(['Start it on sonnet', 'Keep claude-opus-5-6', 'Start it on haiku'])
   expect(seen.started[0]?.model).toBe('sonnet')
   // The log tallies this session's own model decisions; a new session's model is not one, and /triage-stats would count it as a switch.
   expect(seen.store.decisions).toBeUndefined()
 })
 
-test('a recommendation above this model is named as not pickable here, with the switch for later', async ($, on) => {
-  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex' })
+/** The first prompt of a session the app started: its own text comes before the brief and after it. */
+const opened = (brief: string) => `Background (from the session that started this one):\nWhy it matters.\n\nTask:\n${brief}\n\nShared notes folder: /notes`
+
+/** What the app says once a session runs. */
+const RUNNING = 'Started session "Task" (session_id: local_1, name: task).'
+
+test('a stronger model can be picked for a new session, and its first request runs on it', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex', answer: 'Start it on opus' })
 
   await start($)
-  expect(seen.questions[0]).toContain('Opus cannot be picked here')
-  expect(seen.questions[0]).toContain('switch to opus once the new session opens')
+  expect(seen.asked[0]).toEqual(['Start it on opus', 'Keep claude-sonnet-5-6', 'Start it on haiku'])
+  // start_session ignores a stronger model, so the call is left as it was and the pick waits in the store.
+  expect(seen.started[0]?.model).toBeUndefined()
+  expect(JSON.stringify(seen.store.starts)).not.toContain('settings page')
+
+  await submit($, opened('Add a settings page'))
+  await step($)
+  expect(seen.steps[0]?.model).toBe('opus')
+  // Picked once, where the person was: the new session neither asks nor rates again.
+  expect(seen.asked.length).toBe(1)
+  expect(seen.ratings.length).toBe(1)
+  expect(seen.store.starts).toEqual([])
 })
 
-test('a recommendation this model can offer adds no note to the start question', async ($, on) => {
-  const seen = engine(on, { model: 'claude-opus-5-6', rating: 'complex' })
+test("a stronger pick on an offer's brief reaches the new session too", async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'moderate', answer: 'Start it on opus' })
+
+  await $.tool.call({ tool: START_SESSION, proposal_id: 'task_1', prompt: 'Add a settings page', background: 'Why it matters.' })
+  expect(seen.asked[0]).toEqual(['Keep claude-sonnet-5-6', 'Start it on opus', 'Start it on haiku'])
+  await submit($, opened('Add a settings page'))
+  await step($)
+  expect(seen.steps[0]?.model).toBe('opus')
+})
+
+test('a stronger model typed under Other is honoured, fable included', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'moderate', answer: 'use fable' })
 
   await start($)
-  expect(seen.questions[0]).not.toContain('cannot be picked here')
+  await submit($, opened('Add a settings page'))
+  await step($)
+  expect(seen.steps[0]?.model).toBe('fable')
+})
+
+test('a long-running brief on haiku fills the dialog with no more than four options', async ($, on) => {
+  const seen = engine(on, { model: 'claude-haiku-5-5', rating: 'long-running' })
+
+  await start($)
+  expect(seen.asked[0]).toEqual(['Start it on opus', 'Keep claude-haiku-5-5', 'Start it on sonnet', 'Start it on fable'])
+  expect(seen.questions[0]).toContain('Fable is worth it only for')
+})
+
+test('a pick waits only for its own brief, and a later answer for that brief replaces it', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex', answer: ['Start it on opus', 'Keep claude-sonnet-5-6', 'Keep claude-sonnet-5-6'] })
+
+  await start($)
+  // The start was refused, say, and is made again: this time the person keeps the model.
+  await start($)
+  expect(seen.store.starts).toEqual([])
+  await submit($, opened('Add a settings page'))
+  await step($)
+  expect(seen.steps[0]?.model).toBe('claude-sonnet-5-6')
+})
+
+test('an earlier pick that cannot be cleared is reported', async ($, on) => {
+  const setup: Setup = { model: 'claude-sonnet-5-6', rating: 'complex', answer: ['Start it on opus', 'Keep claude-sonnet-5-6'] }
+  const seen = engine(on, setup)
+
+  await start($)
+  expect(seen.toasts).toEqual([])
+  setup.storeFails = true
+  await start($)
+  expect(seen.toasts[0]).toContain('could not be cleared')
+  expect(seen.started.length).toBe(2)
+})
+
+test('an unrelated first prompt leaves a waiting pick alone', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex', answer: ['Start it on opus', 'Keep claude-sonnet-5-6'] })
+
+  await start($)
+  // It opens with the brief's own words, but asks for something else.
+  await submit($, 'Add a settings page to the admin app only')
+  await step($)
+  expect(seen.asked.length).toBe(2)
+  expect(seen.steps[0]?.model).toBe('claude-sonnet-5-6')
+  expect((seen.store.starts as unknown[]).length).toBe(1)
+})
+
+test('a session on another machine is offered no stronger model, and a typed one is said not to apply', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex', answer: 'opus' })
+
+  await start($, { target: 'ssh', host: 'devbox' })
+  expect(seen.asked[0]).toEqual(['Keep claude-sonnet-5-6', 'Start it on haiku'])
+  expect(seen.questions[0]).toContain('cannot be picked here')
+  expect(seen.toasts[0]).toContain('starts on claude-sonnet-5-6, not opus')
+  expect(seen.store.starts).toBeUndefined()
+})
+
+test('a pick the store cannot hold is said not to apply, and the session still starts', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex', answer: 'Start it on opus', storeFails: true })
+
+  await start($)
+  expect(seen.toasts[0]).toContain('starts on claude-sonnet-5-6, not opus')
+  expect(seen.started.length).toBe(1)
+})
+
+test('a running session that never takes its pick is reported, and one that does is not', async ($, on) => {
+  const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex', answer: ['Start it on opus', 'Start it on opus'], startResult: RUNNING })
+
+  await start($)
+  await submit($, opened('Add a settings page'))
+  await advance(120_000)
+  expect(seen.toasts).toEqual([])
+
+  await start($, { prompt: 'Add a billing page' })
+  await advance(120_000)
+  expect(seen.toasts[0]).toContain('did not take opus')
+})
+
+test('a pick made in a session the app started is stored by the app, though it lists no surface', async ($, on) => {
+  const seen = engine(on, {
+    model: 'claude-sonnet-5-6',
+    surfaces: [],
+    answer: 'Switch to opus (medium effort or higher)',
+    env: { HOME: '/home/me', CLAUDE_CODE_HOST_SESSION_ID: 'local_1' },
+  })
+
+  await submit($, 'Redesign the auth layer')
+  expect(seen.switched.map(s => s.model)).toEqual(['claude-opus-5-6'])
+})
+
+test("a headless CLI run from a chat's shell does not ask the app to switch that chat", async ($, on) => {
+  const seen = engine(on, {
+    model: 'claude-sonnet-5-6',
+    surfaces: [],
+    answer: 'Switch to opus (medium effort or higher)',
+    env: { HOME: '/home/me', CLAUDE_CODE_HOST_SESSION_ID: 'local_1', CLAUDECODE: '1' },
+  })
+
+  await submit($, 'Redesign the auth layer')
+  expect(seen.switched).toEqual([])
 })
 
 test('a start that names its model, or forks this conversation, is not asked about', async ($, on) => {
