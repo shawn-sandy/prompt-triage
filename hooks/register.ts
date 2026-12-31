@@ -26,6 +26,7 @@ import {
   switchTo,
   type Tracked,
 } from './lib/models.ts'
+import { isWaiting, leavePick, takePick } from './lib/handoff.ts'
 import { COMPACT_WINDOW, compactAt400k, windowShare } from './lib/context.ts'
 import { decide, dropEffort, dropModel, endOverride, onModel, type Override, overrideLine, retarget, stepEffort, yieldToFallback } from './lib/override.ts'
 import { loadPicks, PICKER_KEYS, PICKERS, type Picks, REVIEWER, reviewer, shows } from './lib/pickers.ts'
@@ -418,15 +419,43 @@ async function choose(
 }
 
 /**
+ * Whether the desktop app runs this chat. A session the app started for another one lists no surface, even while the person answers
+ * its dialogs, so the app's id for the chat counts too: but not in a CLI run from a chat's shell, which inherits that id and
+ * CLAUDECODE with it (the app's own process has no CLAUDECODE).
+ */
+async function inApp($: EngineInterface): Promise<boolean> {
+  const surfaces = await $.session.surfaces()
+  if (surfaces.includes('desktop')) return true
+  return !surfaces.includes('terminal') && !!(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) && !(await $.env.get('CLAUDECODE'))
+}
+
+/** How long a started session has to take the model left for it; it does so as its first prompt goes in, seconds after it opens. */
+const UNTAKEN_MS = 120_000
+
+/** Says so when a started session never took its pick, as where the mod is off there or older than this. */
+async function warnUntaken($: EngineInterface, hash: string, model: string, current: string): Promise<void> {
+  if (!(await isWaiting($, hash))) return
+  await note($, { event: 'start_session', modelBefore: current, modelAfter: current, choice: `${model} not applied` })
+  $.ui.toast(`The new session did not take ${model} and may be on ${current}: switch its model there`)
+}
+
+/** A pick left by the session that started this one, as choose() would return it had the person picked it here. */
+async function applied($: EngineInterface, { model, rating }: { model: string; rating?: Rating }): Promise<{ rating: Rating; current: string; answer: string; dismissed?: boolean }> {
+  const current = await $.session.model()
+  // ponytail: a brief whose rating failed counts as complex, since the person asked for a stronger model than the one they were on
+  return { rating: rating ?? 'complex', current, answer: familyOf(current) === model ? keep(current) : switchTo(model) }
+}
+
+/**
  * Asks the desktop app to store a model for this chat; the tool exists only there. The outcome goes to the run log and nowhere
  * else, since only a read back of the session's model says whether the switch landed. False when the call was denied: a "no" is an
  * answer, so it is not asked again.
  */
 async function askApp($: EngineInterface, model: string): Promise<boolean> {
   const surfaces = await $.session.surfaces()
-  let outcome = 'no desktop surface'
+  let outcome = 'not in the desktop app'
   let denied = false
-  if (surfaces.includes('desktop'))
+  if (await inApp($))
     outcome = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_model', session_id: 'self', model }).then(
       r => {
         denied = r?.deny !== undefined
@@ -442,7 +471,7 @@ async function askApp($: EngineInterface, model: string): Promise<boolean> {
 async function askStore($: EngineInterface, o: Override, current: string): Promise<void> {
   // The picker takes full ids, and an alias names the newest of its family here.
   const model = NEWEST[o.model!] ?? o.model!
-  if ((await $.session.surfaces()).includes('desktop')) await keepSwitch($, (o.stored = { model, from: o.stored?.from ?? current }))
+  if (await inApp($)) await keepSwitch($, (o.stored = { model, from: o.stored?.from ?? current }))
   if (!(await askApp($, model))) await keepSwitch($, (o.pending = o.stored = undefined))
 }
 
@@ -452,7 +481,7 @@ async function askStore($: EngineInterface, o: Override, current: string): Promi
  */
 async function switchKey($: EngineInterface): Promise<string | undefined> {
   // A CLI started from the chat's shell inherits the id, and must not write or drop the chat's entry.
-  if (!(await $.session.surfaces()).includes('desktop')) return undefined
+  if (!(await inApp($))) return undefined
   const chat = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
   return chat ? `switch:${chat}` : undefined
 }
@@ -840,7 +869,9 @@ export const register: Register = (on, options) => {
 
     ratedAs = undefined
     awaitingEffort = undefined
-    const rated = await choose($, e, !improved, !nudged)
+    // A model picked where this session was started is the answer already, so nothing is asked again.
+    const given = await takePick($, e.text).catch(() => undefined)
+    const rated = given ? await applied($, given) : await choose($, e, !improved, !nudged)
     if (rated === undefined) {
       await note($, { event: 'run', choice: 'rating failed' })
       return next(e)
@@ -1079,38 +1110,57 @@ export const register: Register = (on, options) => {
     return next({ ...e, model: 'haiku' })
   }).catch(($, e, next) => next(e))
 
-  // A session Claude starts opens on a prompt Claude wrote, with no one there to answer the first-prompt picker, so the model is asked
-  // here, where the person is. start_session takes only the same model or a cheaper one, so only those are offered. Not asked when the
-  // call names its model, forks this conversation (no model then), runs in the cloud (model ignored), or carries no brief: an offer's card, or a
-  // proposal started as proposed. An offer's brief comes with its proposal_id once the person picks New session, so that call is asked.
+  // A session Claude starts opens on a prompt Claude wrote, so the model is asked here, where the person is. start_session takes only
+  // the same model or a cheaper one, so a stronger pick is left for the new session, whose own copy of this mod applies it from its
+  // first request. Not asked when the call names its model, forks this conversation (no model then), runs in the cloud (model ignored),
+  // or carries no brief: an offer's card, or a proposal started as proposed. An offer's brief comes with its proposal_id once the
+  // person picks New session, so that call is asked.
   on('tool.call', { tool: 'mcp__ccd_session__start_session' }, async ($, e, next) => {
     const brief = typeof e.prompt === 'string' ? e.prompt : ''
     if (!brief.trim() || e.model !== undefined || e.context === 'fork' || e.target === 'cloud') return next(e)
     const current = await $.session.model()
     const have = rank(current)
-    const cheaper = have === undefined ? [] : ALIASES.filter(alias => RANK[alias]! < have).reverse()
-    if (!cheaper.length) return next(e)
+    if (have === undefined) return next(e)
+    // Another machine has its own store, so a stronger pick cannot reach a session there. A preset can name one.
+    const reachable = e.target !== 'ssh' && e.host === undefined && e.preset === undefined
+    const cheaper: string[] = ALIASES.filter(alias => RANK[alias]! < have).reverse()
     const rated = await rate($, brief).catch(() => undefined)
     const suggested: string | undefined = rated && SUGGEST[rated.rating]
+    // Fable is offered only where the rating offers it, as in the first-prompt dialog; typed under Other it is taken anywhere.
+    const stronger: string[] = reachable ? ALIASES.filter(a => RANK[a]! > have && (a !== 'fable' || (rated && STEP_UP[rated.rating] === a))) : []
     const label = (alias: string) => `Start it on ${alias}`
-    const first = suggested !== undefined && cheaper.includes(suggested as (typeof cheaper)[number]) ? [suggested] : []
-    const options = [...first.map(label), keep(current), ...cheaper.filter(alias => alias !== suggested).map(label)]
+    const rest = [...stronger, ...cheaper]
+    const first = suggested !== undefined && rest.includes(suggested) ? [suggested] : []
+    // The dialog takes 4 options at most.
+    const options = [...first.map(label), keep(current), ...rest.filter(alias => alias !== suggested).map(label)].slice(0, 4)
+    // The dialog needs 2: with only Keep there is nothing to pick.
+    if (options.length < 2) return next(e)
     const why = rated ? `Its brief is rated ${rated.rating}: ${SIZE[rated.rating]}. ` : ''
-    // A stronger suggestion is not among the options, so say why and when it can be had.
-    const above =
-      suggested && RANK[suggested]! > have!
-        ? `${suggested[0]!.toUpperCase()}${suggested.slice(1)} cannot be picked here: a new session can only start on this model or a cheaper one. You can switch to ${suggested} once the new session opens. `
+    const above = reachable
+      ? stronger.length
+        ? 'A stronger pick is applied by this mod as the new session sends its first request. '
         : ''
+      : 'A stronger model cannot be picked here for a session on another machine or a saved environment: switch in the new session once it opens. '
     const answer = await $.ui
       .ask(`Claude is starting a new session. ${why}It would run on ${current}. ${above}Which model?`, { header: 'New session', options })
       .catch(() => undefined)
-    const picked = cheaper.find(alias => answer === label(alias)) ?? cheaper.find(alias => alias === pickedModel(answer))
+    const named = answer === keep(current) ? undefined : pickedModel(answer)
+    const up = named !== undefined && RANK[named]! > have
+    const picked = named !== undefined && (up || cheaper.includes(named)) ? named : undefined
+    // Any answer but a stronger one also clears a stronger pick left by an earlier try at the same brief.
+    const left = await leavePick($, brief, up && reachable ? { model: named, rating: rated?.rating } : undefined).catch(() => undefined)
+    const lost = up && (!reachable || left === undefined)
+    if (lost) $.ui.toast(`The new session starts on ${current}, not ${named}: switch its model once it opens`)
     // The brief is prompt text, so only the rating and the models are logged.
     // An offered label is logged as is; typed text goes through chosen(), which never keeps it.
     const choice = answer === undefined ? 'dismissed' : options.includes(answer) ? answer : chosen(answer, current)
-    await note($, { event: 'start_session', rating: rated?.rating, modelBefore: current, modelAfter: picked ?? current, choice })
+    await note($, { event: 'start_session', rating: rated?.rating, modelBefore: current, modelAfter: (lost ? undefined : picked) ?? current, choice })
     // Not logged: the decision log tallies this session's own model, and /triage-stats would count the new session's as a switch here.
-    return next(picked ? { ...e, model: picked } : e)
+    const r = await next(picked && !up ? { ...e, model: picked } : e)
+    // Only a result naming the session means it is running; a proposal card waits for a click, and a refused start is tried again.
+    if (up && left !== undefined && /session_id: local_/.test(JSON.stringify(r) ?? ''))
+      $.clock.after(UNTAKEN_MS, () => void warnUntaken($, left, named, current).catch(() => undefined))
+    return r
   })
 
   // The person's own /model wins from then on.
