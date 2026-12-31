@@ -1141,8 +1141,10 @@ export const register: Register = (on, options) => {
         ? 'A stronger pick is applied by this mod as the new session sends its first request. '
         : ''
       : 'A stronger model cannot be picked here for a session on another machine or a saved environment: switch in the new session once it opens. '
+    // Said wherever fable is a choice, as in the first-prompt dialog.
+    const trigger = rated && STRONG.includes(rated.rating) && (stronger.includes('fable') || have === RANK.fable) ? `${FABLE_TRIGGER} ` : ''
     const answer = await $.ui
-      .ask(`Claude is starting a new session. ${why}It would run on ${current}. ${above}Which model?`, { header: 'New session', options })
+      .ask(`Claude is starting a new session. ${why}It would run on ${current}. ${above}${trigger}Which model?`, { header: 'New session', options })
       .catch(() => undefined)
     const named = answer === keep(current) ? undefined : pickedModel(answer)
     const up = named !== undefined && RANK[named]! > have
@@ -1151,6 +1153,8 @@ export const register: Register = (on, options) => {
     const left = await leavePick($, brief, up && reachable ? { model: named, rating: rated?.rating } : undefined).catch(() => undefined)
     const lost = up && (!reachable || left === undefined)
     if (lost) $.ui.toast(`The new session starts on ${current}, not ${named}: switch its model once it opens`)
+    // The clear above failed, so a stronger pick from an earlier try at this brief may still be waiting for the session.
+    else if (!up && left === undefined) $.ui.toast('An earlier model pick for this task could not be cleared: check the model once the new session opens')
     // The brief is prompt text, so only the rating and the models are logged.
     // An offered label is logged as is; typed text goes through chosen(), which never keeps it.
     const choice = answer === undefined ? 'dismissed' : options.includes(answer) ? answer : chosen(answer, current)

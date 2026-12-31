@@ -491,6 +491,7 @@ test('a long-running brief on haiku fills the dialog with no more than four opti
 
   await start($)
   expect(seen.asked[0]).toEqual(['Start it on opus', 'Keep claude-haiku-5-5', 'Start it on sonnet', 'Start it on fable'])
+  expect(seen.questions[0]).toContain('Fable is worth it only for')
 })
 
 test('a pick waits only for its own brief, and a later answer for that brief replaces it', async ($, on) => {
@@ -503,6 +504,18 @@ test('a pick waits only for its own brief, and a later answer for that brief rep
   await submit($, opened('Add a settings page'))
   await step($)
   expect(seen.steps[0]?.model).toBe('claude-sonnet-5-6')
+})
+
+test('an earlier pick that cannot be cleared is reported', async ($, on) => {
+  const setup: Setup = { model: 'claude-sonnet-5-6', rating: 'complex', answer: ['Start it on opus', 'Keep claude-sonnet-5-6'] }
+  const seen = engine(on, setup)
+
+  await start($)
+  expect(seen.toasts).toEqual([])
+  setup.storeFails = true
+  await start($)
+  expect(seen.toasts[0]).toContain('could not be cleared')
+  expect(seen.started.length).toBe(2)
 })
 
 test('an unrelated first prompt leaves a waiting pick alone', async ($, on) => {
