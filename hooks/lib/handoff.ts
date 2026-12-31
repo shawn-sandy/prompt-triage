@@ -4,21 +4,17 @@ import type { Rating } from './models.ts'
 /**
  * A model picked for a session about to start that start_session will not take, since it accepts nothing stronger than the caller's.
  * It is left in the store, which every session on the machine shares, and the new session's own copy of the mod applies it to the
- * first prompt. The entry is found by a hash of the brief's opening, never its text: no session id exists yet, or for a proposal
+ * first prompt. The entry is found by a hash of the brief, never its text: no session id exists yet, or for a proposal
  * card not until someone clicks it.
  */
 type Start = { hash: string; length: number; model: string; rating?: Rating; at: number }
 
 const STARTS = 'starts'
-/** How much of the brief is hashed: enough to tell briefs apart, little enough to hash once per line of a long prompt. */
-const OPENING = 300
 // A proposal card expires after a week, so no session can still open on an older entry.
 const KEEP_MS = 7 * 86_400_000
 
 const hashOf = async (text: string): Promise<string> =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('')
-
-const opening = (brief: string) => brief.trim().slice(0, OPENING).trimEnd()
 
 /** The entries still worth keeping. Rejects when the store does. */
 async function starts($: EngineInterface): Promise<Start[]> {
@@ -32,7 +28,7 @@ async function starts($: EngineInterface): Promise<Start[]> {
  * ponytail: read-then-write with no lock, as log() is, so two starts in the same few milliseconds can lose one
  */
 export async function leavePick($: EngineInterface, brief: string, pick?: { model: string; rating?: Rating }): Promise<string> {
-  const text = opening(brief)
+  const text = brief.trim()
   const hash = await hashOf(text)
   const list = await starts($)
   const others = list.filter(s => s.hash !== hash)
@@ -47,7 +43,8 @@ export async function isWaiting($: EngineInterface, hash: string): Promise<boole
 
 /**
  * Takes the pick left for a session's first prompt, if there is one. The app puts its own text around the brief (the background
- * before it, a notes folder after it), so the brief is looked for at the start of every line.
+ * before it, a notes folder after it), so the brief is looked for at the start of every line,
+ * and must end where a line does: a prompt that only begins with the same words is another task.
  */
 export async function takePick($: EngineInterface, prompt: string): Promise<{ model: string; rating?: Rating } | undefined> {
   const list = await starts($)
@@ -56,7 +53,7 @@ export async function takePick($: EngineInterface, prompt: string): Promise<{ mo
   for (const { index } of prompt.matchAll(/^[^\S\n]*\S/gm)) {
     const rest = prompt.slice(index).trimStart()
     for (const length of lengths) {
-      if (rest.length < length) continue
+      if (rest.length < length || !/^[^\S\n]*(?:\n|$)/.test(rest.slice(length))) continue
       const hash = await hashOf(rest.slice(0, length))
       const found = list.find(s => s.length === length && s.hash === hash)
       if (!found) continue

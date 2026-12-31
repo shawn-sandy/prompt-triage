@@ -509,8 +509,10 @@ test('an unrelated first prompt leaves a waiting pick alone', async ($, on) => {
   const seen = engine(on, { model: 'claude-sonnet-5-6', rating: 'complex', answer: ['Start it on opus', 'Keep claude-sonnet-5-6'] })
 
   await start($)
-  await submit($, 'Redesign the auth layer')
+  // It opens with the brief's own words, but asks for something else.
+  await submit($, 'Add a settings page to the admin app only')
   await step($)
+  expect(seen.asked.length).toBe(2)
   expect(seen.steps[0]?.model).toBe('claude-sonnet-5-6')
   expect((seen.store.starts as unknown[]).length).toBe(1)
 })
